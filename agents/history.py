@@ -202,7 +202,7 @@ def main():
         url=os.environ.get('PANEL_URL','').rstrip('/')
         token=os.environ.get('INGEST_TOKEN','')
         if not url.startswith('https://') or not token:raise ValueError('PANEL_URL HTTPS and INGEST_TOKEN required')
-        req=urllib.request.Request(url+'/api/history/ingest',data=body,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},method='POST')
+        req=urllib.request.Request(url+'/api/history/ingest',data=body,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json','User-Agent':'BigMoneyBTC-History/1.8'},method='POST')
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=40) as r:print('History model upload:',r.status)
