@@ -16,6 +16,23 @@ function fixture(dir='up'){
   return {observedAt:at,startedAt:at,market:{source:'Binance BTC/USDT',currency:'USDT',price,priceAt:at,change24h:-3,candles:c,flow4h:{buyShare:dir==='up'?.58:.42,endAt:new Date(end).toISOString(),hours:4}},
     etf:{source:'test',last:{date:'2026-12-04',flowUsd:100000000},stale:false},news:{filterVersion:1,risk:{status:'no-signal',reason:'OK'},available:6,total:6}};
 }
+test('ETF partial data remains visible with last complete session, without enabling BUY',()=>{
+  const d=fixture();
+  d.etf={source:'CryptoETF.today',stale:true,provisional:true,last:{date:'2026-12-04',flowUsd:-535700000,provisional:true},rows:[{date:'2026-12-03',flowUsd:-715600000}]};
+  for(const config of [cfg,current]){
+    const a=analyzeMarket(d,config),q=a.questions.find(x=>x.title==='Gdzie przepływa kapitał?');
+    assert.match(q.body,/535,7 mln USD/);assert.match(q.body,/2026-12-04, CryptoETF.today/);
+    assert.match(q.body,/Wstępny wynik/);assert.match(q.body,/Ostatnia pełna sesja: .*715,6 mln USD.*2026-12-03/);
+    assert.equal(q.status,'unknown');assert.equal(a.decision.checks.buy.find(x=>x.label.includes('ETF')).pass,false);
+  }
+});
+test('ETF message distinguishes missing, stale and complete data',()=>{
+  const d=fixture();
+  const capital=()=>analyzeMarket(d,cfg).questions.find(x=>x.title==='Gdzie przepływa kapitał?');
+  assert.match(capital().body,/\+100 mln USD/);assert.equal(capital().status,'positive');
+  d.etf.stale=true;assert.match(capital().body,/Odczyt nieaktualny/);assert.equal(capital().status,'unknown');
+  d.etf=null;assert.match(capital().body,/Brak odczytu ETF/);assert.equal(capital().status,'unknown');
+});
 test('BUY is an independent signal, with retained R/R and no paper holdings',()=>{
   const a=analyzeMarket(fixture(),cfg);assert.equal(a.decision.action,'BUY');assert.equal(a.questions.length,5);assert.ok(a.decision.reference.rr>=2);assert.equal(a.paper,undefined);assert.equal(a.trade,undefined);assert.equal(a.observations.find(o=>o.kind==='market-signal').direction,'up');
 });

@@ -69,13 +69,24 @@ function positioningSignal(d,c,cfg,pos){
   const reasons=action==='BUY'?['Możliwy short squeeze: zatłoczenie i rozbieżność spot/futures, dodatkowe warunki ryzyka spełnione. Hipoteza, nie gwarancja.']:action==='SELL'?['Możliwy long squeeze: zatłoczenie i rozbieżność spot/futures. Sygnał defensywny, nie polecenie shortowania.']:[pos.direction?(pos.headline+'. '+(pos.confirmed?'Brak pozostałych warunków decyzji.':'Czekamy na rozbieżność wolumenu i brak przeciwnego SMT.')):pos.headline+'. Nie wyznaczamy kierunku bez dowodów.'];
   return {action,reasons,checks:{buy,sell},reference:rr,kind:'market-signal',ruleVersion:pos.source?.startsWith('OKX ')?3:2};
 }
+function describeETF(etf){
+  if(!finite(etf?.last?.flowUsd))return 'Brak odczytu ETF. ';
+  const last=etf.last;
+  const amount=x=>Math.abs(x)>=1e6?new Intl.NumberFormat('pl-PL',{maximumFractionDigits:2,signDisplay:'exceptZero'}).format(x/1e6)+' mln USD':money(x);
+  const label='ETF BTC: '+amount(last.flowUsd)+' ('+last.date+', '+etf.source+'). ';
+  if(etf.provisional||last.provisional){
+    const confirmed=(etf.rows||[]).filter(x=>!x.provisional&&finite(x.flowUsd)&&x.date<last.date).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
+    return label+'Wstępny wynik — niepełne dane funduszy, nieuwzględniany w sygnale. '+(confirmed?'Ostatnia pełna sesja: '+amount(confirmed.flowUsd)+' ('+confirmed.date+'). ':'');
+  }
+  return label+(etf.stale?'Odczyt nieaktualny — nieuwzględniany w sygnale. ':'');
+}
 export function analyzeMarket(d,cfg){
   const c=marketContext(d.market,d,cfg),ec=marketContext(d.eth,d,cfg),trend=trendSignal(d,c,cfg),positioning={BTC:analyzePositioning('BTC',d,cfg),ETH:analyzePositioning('ETH',d,cfg)},decision=cfg.positioning?positioningSignal(d,c,cfg,positioning.BTC):trend;
   const m=d.market,e=d.eth,etf=d.etf,news=d.news,risk=news?.risk,der=d.derivatives?.aggregate||d.derivatives?.venue;
   const contextStatus=!c.fresh||!finite(c.change4h)?'unknown':c.change4h>=cfg.minFourHourChange?'positive':c.change4h<=-cfg.minFourHourChange?'negative':'neutral';
   const move=c.fresh&&finite(c.change4h)?'BTC 4h: '+percent(c.change4h)+', 24h: '+percent(m.change24h)+'.':'Brak pełnych świeżych danych BTC.';
   const eth=ec.fresh?' ETH 4h: '+percent(ec.change4h)+', 24h: '+percent(e.change24h)+'.':' Brak świeżego ETH.';
-  const flows=(etf&&!etf.stale?'ETF BTC: '+money(etf.last?.flowUsd)+' ('+etf.last?.date+', '+etf.source+'). ':'Brak świeżego odczytu ETF. ')+(finite(c.flow)?'Agresywni kupujący BTC spot: '+percent(c.flow*100,1,false)+'. ':'Brak porównywalnego spot. ')+(finite(ec.flow)?'ETH spot: '+percent(ec.flow*100,1,false)+'. ':'')+(finite(der?.fundingPct)?'Funding BTC: '+percent(der.fundingPct,5)+'. ':'')+'ETF i wolumen jednej giełdy nie mierzą przepływu całego rynku.';
+  const flows=describeETF(etf)+(finite(c.flow)?'Agresywni kupujący BTC spot: '+percent(c.flow*100,1,false)+'. ':'Brak porównywalnego spot. ')+(finite(ec.flow)?'ETH spot: '+percent(ec.flow*100,1,false)+'. ':'')+(finite(der?.fundingPct)?'Funding BTC: '+percent(der.fundingPct,5)+'. ':'')+'ETF i wolumen jednej giełdy nie mierzą przepływu całego rynku.';
   const r=c.range24;
   const scenarios=c.fresh&&r?[
     {label:'Bazowy · zakres',condition:'Kolejne zamknięcia 1h w zakresie '+quoted(r.low,m.currency)+' – '+quoted(r.high,m.currency)+'.'},
