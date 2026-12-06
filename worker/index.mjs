@@ -144,3 +144,5 @@ export default {
     }catch(e){console.error('Panel error',String(e?.message||e).slice(0,200));return json({error:'Błąd serwera. Sprawdź migrację D1 i logi Workera.'},500);}
   }
 };
+
+// Cloudflare deployment
