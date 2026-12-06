@@ -59,7 +59,7 @@ export function calculateTradePlan(input,market,context,cfg,now=Date.now()){
     const pos=freshContext&&now-Date.parse(context.observedAt)<=45*60000?context.analysis?.positioning?.[input.asset]:null;
     const sameWindow=pos?.metrics?.flowEndAt===new Date(Math.floor(Date.parse(market.asOf)/H)*H).toISOString();
     const sameVenue=market.source?.startsWith('Binance ')&&market.currency==='USDT';
-    const match=sameWindow&&sameVenue&&pos?.version===1&&pos.direction===(long?'up':'down');
+    const match=sameWindow&&sameVenue&&!pos?.source?.startsWith('OKX ')&&pos?.version===1&&pos.direction===(long?'up':'down');
     check('Wcześniejsza hipoteza pozycjonowania',match,pos?.headline||'Brak odczytu pozycjonowania (maks. 45 min, to samo zamknięte okno 4h).');
     check('Rozbieżność spot/futures',match&&pos.confirmed===true,'Kontekst: '+(pos?.scenario||'Brak dowodów na możliwą nierównowagę.'));
     const expectedBuy=input.mode==='spot'?long:!long;

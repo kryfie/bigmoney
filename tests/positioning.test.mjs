@@ -77,3 +77,23 @@ test('news reaction only for official timestamped publication and complete close
  d.market.candles=d.market.candles.filter(c=>c.time!==end-3*H);
  assert.equal(analyzePositioning('BTC',d,config).newsReaction,null);
 });
+
+test('OKX fallback uses matched own data, never mixes live flows and separates audit versions',async()=>{
+ const {parseOkxPositioning}=await import('../agents/positioning.mjs');
+ const {historyComparison}=await import('../core/history.mjs');
+ const settled=end-4*H,instId='BTC-USDT-SWAP';
+ const raw={oi:Array.from({length:26},(_,i)=>[String(end-(25-i)*H),'1000',String(100+i),'1000000']),accounts:[[String(end),'2.333333333333']],top:[[String(end),'1']],
+ history:Array.from({length:24},(_,i)=>({instId,fundingTime:String(settled-(23-i)*8*H),realizedRate:'0.0001'})),
+ funding:[{instId,ts:String(now),fundingTime:String(settled+8*H),prevFundingTime:String(settled),fundingRate:'0.0003'}],
+ spot:Array.from({length:5},(_,i)=>[String(end-i*H),'58','42']),futures:Array.from({length:5},(_,i)=>[String(end-i*H),'42','58'])};
+ const result=parseOkxPositioning('BTC',raw,now);assert.equal(result.source,'OKX BTC-USDT-SWAP');assert.ok(Math.abs(result.accounts.longShare-.7)<1e-8);assert.equal(result.oi.quantity,125);assert.ok(Math.abs(result.oi.change4h-(125/121-1)*100)<1e-8);assert.ok(Math.abs(result.funding.normalized8h-.03)<1e-8);assert.equal(result.spotFlow4h.buyShare,.42);assert.equal(result.futuresFlow4h.buyShare,.58);assert.equal(result.spotFlow4h.endAt,iso(end));
+ const diag=[];const fetched=await positioningAgent('BTC',diag,now,async url=>{
+  if(url.includes('binance.com'))throw new Error('HTTP 451');
+  const data=url.includes('open-interest-history')?raw.oi:url.includes('long-short-account')?raw.accounts:url.includes('long-short-position')?raw.top:url.includes('funding-rate-history')?raw.history:url.includes('funding-rate?')?raw.funding:url.includes('taker-volume-contract')?raw.futures:raw.spot;return {code:'0',data};
+ });assert.deepEqual(fetched,result);assert.equal(diag.filter(x=>x.status==='error').length,6);assert.equal(diag.filter(x=>x.status==='ok').length,7);
+ const d=fixture();d.positioning.BTC=result;d.market.flow4h.buyShare=.90;
+ const analysis=analyzeMarket(d,config);assert.equal(analysis.positioning.BTC.metrics.spotBuyShare,.42);assert.equal(analysis.positioning.BTC.confirmed,true);assert.equal(analysis.decision.ruleVersion,3);assert.equal(analysis.decision.action,'SELL');assert.equal(analysis.observations.find(x=>x.kind==='positioning-risk').ruleVersion,2);
+ const bad={...d,positioning:{BTC:{...result,spotFlow4h:{...result.spotFlow4h,source:'Binance BTC/USDT'}}}};assert.equal(analyzeMarket(bad,config).decision.action,'WAIT');
+ const badFunding=parseOkxPositioning('BTC',{...raw,history:[]},now);assert.equal(badFunding.funding,null);
+ const model={from:'2021-01-01',toExclusive:'2026-12-05',createdAt:'2026-12-05T00:00:00Z',method:{accountShare:.60,oiGrowth4hPct:1.5,spotShare:.51}};assert.equal(historyComparison(model,d,analysis,config).status,'incompatible');
+});

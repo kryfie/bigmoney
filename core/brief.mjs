@@ -5,7 +5,7 @@ const validDate=value=>typeof value==='string'&&Number.isFinite(Date.parse(value
 const age=(value,now)=>validDate(value)?Math.round((now-Date.parse(value))/60000):null;
 const stale=(value,now)=>!validDate(value)||now-Date.parse(value)>90*60000||Date.parse(value)-now>120000;
 const list=(v)=>Array.isArray(v)?v:[];
-const flow=v=>pick(v,['volume','buyShare','delta','unit','hours','startAt','endAt']);
+const flow=v=>pick(v,['volume','buyShare','delta','unit','hours','startAt','endAt','source']);
 function quoteData(m,now){
   if(!m)return null;
   return {...pick(m,['source','currency','price','priceAt','change24h','change4h','change7d','volume24h','sma4','low4h','low24h','high24h','previous24hLow','previous24hHigh','weekLow','weekHigh','candleEndAt']),ageMinutes:age(m.priceAt,now),stale:stale(m.priceAt,now),flow4h:flow(m.flow4h),flow24h:flow(m.flow24h),
@@ -18,9 +18,9 @@ function positioning(p,a){
     oi:pick(p?.oi,['quantity','at','change4h','change24h','unit']),
     accounts:pick(p?.accounts,['longShare','at']),topPositions:pick(p?.topPositions,['longShare','at']),
     funding:pick(p?.funding,['ratePct','intervalHours','normalized8h','at','nextAt','baselineCount','baselineP10','baselineP90']),
-    futuresFlow4h:flow(p?.futuresFlow4h),
+    spotFlow4h:flow(p?.spotFlow4h),futuresFlow4h:flow(p?.futuresFlow4h),
     rule:pick(a,['status','direction','confirmed','headline','scenario','invalidation','liquidity']),
-    metrics:pick(a?.metrics,['funding8h','fundingP10','fundingP90','oiChange4h','oiChange24h','longShare','topLongShare','topVsAccountsPp','spotBuyShare','futuresBuyShare','fearGreed','smt','flowEndAt'])};
+    metrics:pick(a?.metrics,['funding8h','fundingP10','fundingP90','oiChange4h','oiChange24h','longShare','topLongShare','topVsAccountsPp','spotBuyShare','futuresBuyShare','fearGreed','smt','flowEndAt','flowSource'])};
 }
 const countStats=c=>c?{...pick(c,['episodes','deep24']),first4:pick(c.first4,['down','up','none','ambiguous']),first24:pick(c.first24,['down','up','none','ambiguous'])}:null;
 function history(h){
@@ -59,7 +59,7 @@ export function makeBriefData(payload,now=Date.now()){
     historyModelReady:payload.historyModelReady===true,history:history(a.historyComparison),
     news:newsData(d.news),
     panelDecision:dec?{...pick(dec,['action','kind','ruleVersion','reasons']),checks:dec.checks?Object.fromEntries(['buy','sell'].map(k=>[k,list(dec.checks[k]).map(x=>pick(x,['label','pass']))])):null,reference:pick(dec.reference,['entry','stop','target','rr','stopPercent'])}:null,
-    sourceHealth:list(d.diagnostics).map(x=>pick(x,['name','status','at'])),
+    sourceHealth:list(d.diagnostics).map(x=>({...pick(x,['name','status','at']),httpStatus:typeof x.error==='string'&&/^HTTP \d{3}$/.test(x.error)?Number(x.error.slice(5)):null})),
     previousPriceReadings:list(payload.history).slice(-9).map(x=>pick(x,['at','price','source','currency','action'])),
     caveats:['Currencies: USDT does not equal USD exactly.','Account share is not capital share. CoinGlass map is modelled.','Funding is venue-specific and ratePct is already a percentage.','Do not treat saved/old prices as live.','Historical frequencies are descriptive, not calibrated predictions.']};
   return data;

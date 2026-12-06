@@ -105,7 +105,7 @@ function renderPositioning(parent,positions,stale,map,benchmark){
     const [label,color]=stale?['Nieaktualne','negative']:(positioningLabels[x?.status]||positioningLabels.unknown);
     const top=el('div','row-between');top.append(el('span','small',asset+' · POZYCJONOWANIE'),el('strong',color,label));card.append(top);
     if(!x||stale){card.append(el('h3','','Brak aktualnego scenariusza'),el('p','muted','Uruchom aktualnych agentów. Nie zakładamy zamiarów dużych uczestników.'));parent.append(card);continue;}
-    card.append(el('h3','position-head',x.headline));
+    card.append(el('h3','position-head',x.headline),el('p','tiny muted','Źródło: '+x.source+(m.flowSource?' · '+m.flowSource:'')));
     if(x.direction)card.append(el('div',x.direction==='up'?'positive':'negative',(x.direction==='up'?'↑ Scenariusz short squeeze':'↓ Scenariusz long squeeze')+' · '+(x.confirmed?'Rozbieżność spot/futures':'Obserwacja przed potwierdzeniem')));
     if(finite(m.longShare)){const bar=el('div','position-bar');const long=el('span','position-long');long.style.width=(m.longShare*100)+'%';bar.append(long);card.append(bar,row('Konta long / short',fmt(m.longShare*100,1)+'% / '+fmt((1-m.longShare)*100,1)+'%'));}
     else card.append(row('Konta long / short','—'));

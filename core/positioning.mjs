@@ -24,10 +24,10 @@ export function officialReaction(d,market,end){
 }
 export function analyzePositioning(asset,d,cfg){
   const settings=cfg.positioning,at=stamp(d.observedAt),start=stamp(d.startedAt||d.observedAt),end=Math.floor(start/H)*H,market=asset==='BTC'?d.market:d.eth;
-  const r=d.positioning?.[asset],out={version:1,asset,status:'unknown',direction:null,confirmed:false,headline:'Brak danych pozycjonowania',scenario:'Nie wnioskujemy o uwięzionej stronie rynku.',invalidation:'Aktualne, porównywalne dane są konieczne.',metrics:{},checks:[],liquidity:null,source:expectedSource(asset)};
+  const r=d.positioning?.[asset],okx=r?.source==='OKX '+asset+'-USDT-SWAP',out={version:1,asset,status:'unknown',direction:null,confirmed:false,headline:'Brak danych pozycjonowania',scenario:'Nie wnioskujemy o uwięzionej stronie rynku.',invalidation:'Aktualne, porównywalne dane są konieczne.',metrics:{},checks:[],liquidity:null,source:okx?r.source:expectedSource(asset)};
   const check=(label,pass,detail)=>out.checks.push({label,pass:pass===true,detail});
-  if(!settings||!finite(at)||!finite(start)||start>at||at-start>20*60000||r?.version!==1||r.asset!==asset||r.source!==expectedSource(asset)||!within(r.collectedAt,at,20*60000)||!freshMarket(market,d.observedAt,cfg)||stamp(market.priceAt)>at)return out;
-  // Only like-for-like Binance USDT observations may support the early hypothesis.
+  if(!settings||!finite(at)||!finite(start)||start>at||at-start>20*60000||r?.version!==1||r.asset!==asset||(!okx&&r.source!==expectedSource(asset))||!within(r.collectedAt,at,20*60000)||!freshMarket(market,d.observedAt,cfg)||stamp(market.priceAt)>at)return out;
+  // OKX uses its own spot/contract flows, not a Binance-vs-OKX comparison. Reference price and SMT remain explicitly Binance.
   const compatible=pairVenue(market)==='Binance'&&market.currency==='USDT';
   if(!compatible){out.headline='Nieporównywalne źródła spot i futures';return out;}
   const oi=r.oi,accounts=r.accounts,top=r.topPositions,f=r.funding;
@@ -36,10 +36,10 @@ export function analyzePositioning(asset,d,cfg){
   const topOk=top&&within(top.at,at,2*H)&&share(top.longShare)&&(!accountsOk||stamp(top.at)===stamp(accounts.at));
   const fundingOk=f&&within(f.at,at,20*60000)&&[1,2,4,8].includes(f.intervalHours)&&f.baselineCount>=12&&finite(f.normalized8h)&&finite(f.baselineP10)&&finite(f.baselineP90)&&f.baselineP10<=f.baselineP90;
   const flow=(x)=>x?.hours===4&&stamp(x.endAt)===end&&share(x.buyShare)?x.buyShare:null;
-  const spot=(!market.flow4h?.source||market.flow4h.source.startsWith('Binance '))?flow(market.flow4h):null,futures=flow(r.futuresFlow4h);
+  const spot=okx?(r.spotFlow4h?.source==='OKX '+asset+' spot (all pairs)'?flow(r.spotFlow4h):null):(!market.flow4h?.source||market.flow4h.source.startsWith('Binance '))?flow(market.flow4h):null,futures=okx&&r.futuresFlow4h?.source!==r.source?null:flow(r.futuresFlow4h);
   const fg=within(d.sentiment?.date,at,48*H)&&finite(d.sentiment?.value)&&d.sentiment.value>=0&&d.sentiment.value<=100?d.sentiment.value:null;
   const smt=d.smt?.version===1&&stamp(d.smt.asOf)===end&&d.smt.source==='Binance'&&d.smt.currency==='USDT'&&['bullish','bearish','none','mixed'].includes(d.smt.status)?d.smt.status:null;
-  out.metrics={funding8h:fundingOk?f.normalized8h:null,fundingP10:fundingOk?f.baselineP10:null,fundingP90:fundingOk?f.baselineP90:null,oiChange4h:oiOk?oi.change4h:null,oiChange24h:oiOk&&finite(oi.change24h)?oi.change24h:null,longShare:accountsOk?accounts.longShare:null,topLongShare:topOk?top.longShare:null,topVsAccountsPp:topOk&&accountsOk?(top.longShare-accounts.longShare)*100:null,spotBuyShare:spot,futuresBuyShare:futures,fearGreed:fg,smt,flowEndAt:new Date(end).toISOString()};
+  out.metrics={flowSource:okx?'OKX spot (wszystkie pary aktywa) / '+r.source:'Binance spot / perpetual',funding8h:fundingOk?f.normalized8h:null,fundingP10:fundingOk?f.baselineP10:null,fundingP90:fundingOk?f.baselineP90:null,oiChange4h:oiOk?oi.change4h:null,oiChange24h:oiOk&&finite(oi.change24h)?oi.change24h:null,longShare:accountsOk?accounts.longShare:null,topLongShare:topOk?top.longShare:null,topVsAccountsPp:topOk&&accountsOk?(top.longShare-accounts.longShare)*100:null,spotBuyShare:spot,futuresBuyShare:futures,fearGreed:fg,smt,flowEndAt:new Date(end).toISOString()};
   // Historical highs/lows are observable reference points, never a claimed stop/liq map.
   const candles=market.candles||[],map=new Map();let duplicate=false;
   for(const c of candles){if(c.time>=end-24*H&&c.time<end&&finite(c.high)&&finite(c.low)&&c.high>=c.low&&c.low>0){if(map.has(c.time))duplicate=true;map.set(c.time,c);}}
@@ -71,7 +71,9 @@ export function analyzePositioning(asset,d,cfg){
   check('Rozbieżność spot i futures',aligned,finite(spot)&&finite(futures)?'Kupujący spot '+p(spot*100,1)+' vs futures '+p(futures*100,1):'Brak zgodnych okien wolumenu');
   check('SMT nie przeczy scenariuszowi',!smtVeto,smt?smt:'Brak porównywalnego SMT — nie jest potwierdzeniem');
   out.confirmed=aligned&&!smtVeto;
+  if(okx)check('Zakres danych OKX',true,'Spot: wszystkie pary aktywa; futures: kontrakt USDT. Odrębna reguła obserwacyjna, nie jest porównywana z archiwum Binance.');
   out.scenario=long?'Wzrost OI przy przewadze kont long i wysokim fundingu zwiększa podatność na wymuszoną sprzedaż przy spadku. Jeżeli trend się utrzyma, longi mogą nadal zarabiać.':'Wzrost OI przy przewadze kont short i niskim fundingu zwiększa podatność na wymuszone odkupywanie przy wzroście. Jeżeli trend się utrzyma, shorty mogą nadal zarabiać.';
+  if(okx)out.scenario+=' Źródło OKX: spot obejmuje wszystkie pary aktywa, futures pojedynczy kontrakt USDT. Hipoteza obserwacyjna inna niż reguła Binance.';
   out.invalidation='Spadek OI, normalizacja fundingu lub rozproszenie przewagi kont unieważnia założenie o narastaniu zatłoczenia. Zmiana przewagi spot/futures albo przeciwne SMT wymaga ponownej oceny.';
   if(out.liquidity){const z=dir==='down'?out.liquidity.below:out.liquidity.above;if(z!==null)out.scenario+=' Referencyjny poziom z 24h: '+quoted(z,market.currency)+' (ekstremum, nie potwierdzona mapa stopów).';}
   return out;

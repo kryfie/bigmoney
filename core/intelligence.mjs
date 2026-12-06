@@ -67,7 +67,7 @@ function positioningSignal(d,c,cfg,pos){
   const sell=[...common,{label:'Scenariusz możliwego long squeeze (sygnał defensywny)',pass:pos.direction==='down'}];
   const action=buy.every(x=>x.pass===true)?'BUY':sell.every(x=>x.pass===true)?'SELL':'WAIT';
   const reasons=action==='BUY'?['Możliwy short squeeze: zatłoczenie i rozbieżność spot/futures, dodatkowe warunki ryzyka spełnione. Hipoteza, nie gwarancja.']:action==='SELL'?['Możliwy long squeeze: zatłoczenie i rozbieżność spot/futures. Sygnał defensywny, nie polecenie shortowania.']:[pos.direction?(pos.headline+'. '+(pos.confirmed?'Brak pozostałych warunków decyzji.':'Czekamy na rozbieżność wolumenu i brak przeciwnego SMT.')):pos.headline+'. Nie wyznaczamy kierunku bez dowodów.'];
-  return {action,reasons,checks:{buy,sell},reference:rr,kind:'market-signal',ruleVersion:2};
+  return {action,reasons,checks:{buy,sell},reference:rr,kind:'market-signal',ruleVersion:pos.source?.startsWith('OKX ')?3:2};
 }
 export function analyzeMarket(d,cfg){
   const c=marketContext(d.market,d,cfg),ec=marketContext(d.eth,d,cfg),trend=trendSignal(d,c,cfg),positioning={BTC:analyzePositioning('BTC',d,cfg),ETH:analyzePositioning('ETH',d,cfg)},decision=cfg.positioning?positioningSignal(d,c,cfg,positioning.BTC):trend;
@@ -98,7 +98,7 @@ export function analyzeMarket(d,cfg){
   if(decision.action!=='WAIT')log('market-signal','BTC',decision.action==='BUY'?'up':'down',m,decision.reasons[0],decision.ruleVersion);
   if(cfg.positioning){
     if(trend.action!=='WAIT')log('trend-benchmark','BTC',trend.action==='BUY'?'up':'down',m,trend.reasons[0]);
-    for(const [asset,market] of [['BTC',m],['ETH',e]]){const pos=positioning[asset];if(pos.direction){log('positioning-risk',asset,pos.direction,market,pos.headline+' — '+pos.scenario);if(pos.confirmed)log('positioning-confirmed',asset,pos.direction,market,pos.headline+' — rozbieżność spot/futures');}}
+    for(const [asset,market] of [['BTC',m],['ETH',e]]){const pos=positioning[asset];if(pos.direction){log('positioning-risk',asset,pos.direction,market,pos.headline+' — '+pos.scenario,pos.source?.startsWith('OKX ')?2:1);if(pos.confirmed)log('positioning-confirmed',asset,pos.direction,market,pos.headline+' — rozbieżność spot/futures',pos.source?.startsWith('OKX ')?2:1);}}
   }
   for(const [asset,market,x] of [['BTC',m,c],['ETH',e,ec]]){
     if(finite(x.change4h)&&Math.abs(x.change4h)>=cfg.minFourHourChange)log('momentum-4h',asset,x.change4h>0?'up':'down',market,'Kontynuacja kierunku czterech zamkniętych godzin (hipoteza).');
