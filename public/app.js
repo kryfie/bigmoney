@@ -150,9 +150,9 @@ function render(payload){
   renderOutlook(clear('#outlook'),s,stale,payload.historyModelReady);
   renderPositioning(clear('#positioning'),analysis?.positioning,stale,d?.derivatives?.map,analysis?.trendBenchmark);
   set('#btc',m?fmt(m.price)+' '+m.currency:'—');set('#change24',pc(m?.change24h)+' / 24h','change '+cls(m?.change24h));set('#price-source',m?m.source+' · '+date(m.priceAt):'Brak odczytu');
-  set('#decision',stale||dec?.ruleVersion!==2?'—':dec?.action||'—','decision '+(stale||dec?.ruleVersion!==2?'unknown':actionClass(dec?.action)));
-  set('#decisionReason',stale?'Brak świeżych danych.':dec?.ruleVersion!==2?'Uruchom agentów, aby uzyskać nową ocenę.':dec?.reasons?.[0]||'Uruchom agentów.');
-  const checks=clear('#checks');for(const key of ['buy','sell']){checks.append(el('div','small',key.toUpperCase()));for(const c of dec?.ruleVersion===2?(dec?.checks?.[key]||[]):[]){const item=el('div','check');item.append(el('b',c.pass?'positive':'negative',c.pass?'✓':'×'),el('span','',c.label));checks.append(item);}}
+  set('#decision',stale||![2,3].includes(dec?.ruleVersion)?'—':dec?.action||'—','decision '+(stale||![2,3].includes(dec?.ruleVersion)?'unknown':actionClass(dec?.action)));
+  set('#decisionReason',stale?'Brak świeżych danych.':![2,3].includes(dec?.ruleVersion)?'Uruchom agentów, aby uzyskać nową ocenę.':dec?.reasons?.[0]||'Uruchom agentów.');
+  const checks=clear('#checks');for(const key of ['buy','sell']){checks.append(el('div','small',key.toUpperCase()));for(const c of [2,3].includes(dec?.ruleVersion)?(dec?.checks?.[key]||[]):[]){const item=el('div','check');item.append(el('b',c.pass?'positive':'negative',c.pass?'✓':'×'),el('span','',c.label));checks.append(item);}}
   set('#observationCount',analysis?String(analysis.observations.length):'—');chart(payload.history);
   const metrics=clear('#metrics');const fg=sent?.value,fgLabel=finite(fg)?fg<=25?'Ekstremalny strach':fg<45?'Strach':fg<=55?'Neutralnie':fg<75?'Chciwość':'Ekstremalna chciwość':'Brak danych';
   metrics.append(metric('FEAR & GREED',finite(fg)?fg+'/100':'—',fgLabel,fg<=25?'negative':fg>=75?'positive':'neutral'),metric('ETF · OSTATNIA SESJA',mini(e?.last?.flowUsd),e?e.last.date+' · '+e.source+(e.stale?' · stare':''):'Brak danych',cls(e?.last?.flowUsd)),metric('FUNDING RATE',pc(der?.fundingPct,5),der?.source||'Brak danych',cls(der?.fundingPct)),metric('LIKWIDACJE 24H',mini(ag?.liquidations24h),ag?finite(ag.long24h)&&finite(ag.short24h)?'Long '+mini(ag.long24h)+' · Short '+mini(ag.short24h):ag.source:'Opcjonalny CoinGlass','negative'));
