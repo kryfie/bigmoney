@@ -9,5 +9,5 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "big-money-btc"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "3b410a7c-1cd4-4ce1-9618-064c161c14c4"
 migrations_dir = "migrations"
