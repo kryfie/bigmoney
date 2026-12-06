@@ -258,3 +258,12 @@ Po pierwszym wdrożeniu (obie migracje uruchamia workflow), w GitHub Actions uru
 - Historia nie zmienia BUY / SELL / WAIT. Jest dodatkowym kontekstem. Zapisujemy w snapshotach te same liczebności i datę użytego modelu, które były dostępne w momencie odczytu; raport tygodniowy i połączony eksport zachowują je do audytu. Nie zapisywane są prywatne pomysły transakcji.
 
 Lokalny test (bez uploadu): `python3 agents/history.py --start 2021-01-01 --cache .history-cache --out history-model.local.json`. Nie wrzucaj archiwów do repozytorium. Dokumentacja publicznych archiwów: https://github.com/binance/binance-public-data.
+
+
+### Aktualizacja 1.8.5 — Bybit jako niezależne źródło
+
+- OKX jest pierwszym źródłem pozycjonowania BTC i ETH; Binance Futures pozostaje awaryjnym źródłem, Binance Spot i archiwum pozostają bez zmian. Osobny Bybit V5 pobiera publiczne dane kont, OI (ilość, nie wartość USD) i funding normalizowany do 8 h z oficjalnego hosta api.bytick.com; bez sekretów i uprawnień tradingowych.
+- Panel wyświetla rozwijane porównanie Bybit: stronę kont według istniejącego progu, znak fundingu oraz kierunek OI 4h. Konto nie oznacza kapitału. Zgodność to obserwacja, nie gwarancja sygnału. Porównujemy OI i konta z identycznych godzin, funding z odczytów oddalonych najwyżej o 5 min. Braki i rozbieżności nie są uśredniane.
+- Progi i reguły BUY / SELL / WAIT, historyczny model Binance oraz audyt wyników pozostają bez zmian. Eksport obejmuje dane Bybit, porównanie dla BTC/ETH i rozkład statusów w tygodniu. Stare snapshoty nie wymagają migracji.
+- Żółta ikona karty przeglądarki działa również na stronie logowania; pozostałe zasoby i dane nadal wymagają hasła.
+- Wgraj zmienione pliki zachowując ścieżki. Poczekaj na automatyczny deploy Cloudflare i testy GitHub, następnie uruchom raz „Big Money — agenci BTC” lub poczekaj na następny zaplanowany odczyt. Workflow historii, D1, domena i istniejące sekrety pozostają bez zmian. Brak ręcznego deployu z Actions.

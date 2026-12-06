@@ -61,3 +61,11 @@ test('evaluations use read-only endpoint and save no trade scenario',async()=>{
   assert.equal((await send()).status,429);
  }finally{globalThis.fetch=original;e.DB.close();}
 });
+test('static favicon available unauthenticated, no other private asset bypass',async()=>{
+ const e=env();try{
+  e.ASSETS.fetch=async req=>new Response(readFileSync(new URL('../public/favicon.svg',import.meta.url)));
+  const icon=await worker.fetch(req('/favicon.svg'),e);assert.equal(icon.status,200);assert.equal(icon.headers.get('Content-Type'),'image/svg+xml');assert.match(await icon.text(),/<svg/);
+  assert.equal((await worker.fetch(req('/api/dashboard'),e)).status,401);
+  assert.match(await (await worker.fetch(req('/app.js'),e)).text(),/Prywatny terminal/);
+ }finally{e.DB.close();}
+});

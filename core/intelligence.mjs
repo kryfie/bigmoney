@@ -1,6 +1,7 @@
 import {finite,money,percent,quoted,freshMarket} from './market-utils.mjs';
 import {pairVenue} from './smt.mjs';
 import {analyzePositioning} from './positioning.mjs';
+import {compareVenues} from './venue-comparison.mjs';
 const H=3600000;
 const clock=(s)=>Date.parse(s);
 const signalTime=(d)=>Number.isFinite(clock(d.startedAt))?clock(d.startedAt):clock(d.observedAt);
@@ -82,6 +83,7 @@ function describeETF(etf){
 }
 export function analyzeMarket(d,cfg){
   const c=marketContext(d.market,d,cfg),ec=marketContext(d.eth,d,cfg),trend=trendSignal(d,c,cfg),positioning={BTC:analyzePositioning('BTC',d,cfg),ETH:analyzePositioning('ETH',d,cfg)},decision=cfg.positioning?positioningSignal(d,c,cfg,positioning.BTC):trend;
+  for(const asset of ['BTC','ETH'])positioning[asset].comparison=compareVenues(asset,d,positioning[asset],cfg);
   const m=d.market,e=d.eth,etf=d.etf,news=d.news,risk=news?.risk,der=d.derivatives?.aggregate||d.derivatives?.venue;
   const contextStatus=!c.fresh||!finite(c.change4h)?'unknown':c.change4h>=cfg.minFourHourChange?'positive':c.change4h<=-cfg.minFourHourChange?'negative':'neutral';
   const move=c.fresh&&finite(c.change4h)?'BTC 4h: '+percent(c.change4h)+', 24h: '+percent(m.change24h)+'.':'Brak pełnych świeżych danych BTC.';
@@ -95,7 +97,7 @@ export function analyzeMarket(d,cfg){
   ]:[{label:'Brak danych',condition:'Najpierw świeża cena i 24 kolejne zamknięte świece.'}];
   const pos=positioning.BTC;
   const questions=[
-    {title:cfg.positioning?'Jak ustawiona jest „ulica”?':'W jakiej kondycji jest rynek?',status:cfg.positioning?(pos.status==='unknown'?'unknown':'neutral'):contextStatus,body:(cfg.positioning?pos.headline+'. '+pos.scenario+' ':'')+move+eth+(finite(d.sentiment?.value)?' Fear & Greed '+d.sentiment.value+'/100.':'')},
+    {title:cfg.positioning?'Jak ustawiona jest „ulica”?':'W jakiej kondycji jest rynek?',status:cfg.positioning?(pos.status==='unknown'?'unknown':'neutral'):contextStatus,body:(cfg.positioning?pos.headline+'. '+pos.scenario+' '+pos.comparison.label+'. ':'')+move+eth+(finite(d.sentiment?.value)?' Fear & Greed '+d.sentiment.value+'/100.':'')},
     {title:'Gdzie przepływa kapitał?',status:!etf||etf.stale?'unknown':etf.last?.flowUsd>0?'positive':etf.last?.flowUsd<0?'negative':'neutral',body:flows},
     {title:'Jakie informacje są wiarygodne?',status:risk?.status==='review'?'negative':risk?.status==='watch'?'neutral':'unknown',body:news?.filterVersion===1?news.available+'/'+news.total+' źródeł dostępnych. '+(risk?.reason||'Brak statusu.')+' Relacje medialne nie są dowodem.':'Brak zweryfikowanego odczytu wiadomości.'},
     {title:'Jakie są możliwe scenariusze?',status:'neutral',body:(cfg.positioning?pos.scenario+' ':'')+scenarios.map(x=>x.label+': '+x.condition).join(' ')},

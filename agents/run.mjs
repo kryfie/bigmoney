@@ -1,5 +1,6 @@
 import {marketAgent} from './market.mjs';
-import {positioningAgent} from './positioning.mjs';
+import {primaryPositioningAgent} from './positioning.mjs';
+import {bybitPositioningAgent} from './bybit.mjs';
 import {ethAgent,comparisonBtc} from './eth.mjs';
 import {comparePair} from '../core/smt.mjs';
 import config from '../config.json' with {type:'json'};
@@ -8,23 +9,25 @@ import {sentimentAgent,etfAgent} from './context.mjs';
 import {newsAgent} from './news.mjs';
 import {iso,safeError} from './common.mjs';
 import {writeFile} from 'node:fs/promises';
-const VERSION='1.8.3';
+const VERSION='1.8.5';
 export async function collect({now=Date.now(),key=process.env.COINGLASS_API_KEY||'',runId=process.env.GITHUB_RUN_ID?process.env.GITHUB_RUN_ID+'-'+(process.env.GITHUB_RUN_ATTEMPT||'1'):'manual-'+Date.now(),revision=process.env.GITHUB_SHA||'local'}={}){
   const diagnostics=[];
   const job=async(name,fn)=>{try{return await fn();}catch(e){diagnostics.push({name,status:'error',error:safeError(e),at:iso(Date.now())});return null;}};
   const marketJob=job('Market Agent',()=>marketAgent(diagnostics,now));
   const pairJob=marketJob.then(async m=>{const [eth,btc]=await Promise.all([job('ETH Agent',()=>ethAgent(diagnostics,now,m)),job('SMT BTC source',()=>comparisonBtc(m,diagnostics,now))]);return {eth,btc,smt:await job('SMT Agent',()=>comparePair(btc,eth,now,config))};});
-  const [market,derivatives,sentiment,etf,news,pair,btcPositioning,ethPositioning]=await Promise.all([
+  const [market,derivatives,sentiment,etf,news,pair,btcPositioning,ethPositioning,btcBybit,ethBybit]=await Promise.all([
     marketJob,
     job('Derivatives Agent',()=>derivativesAgent(diagnostics,now,key)),
     job('Sentiment Agent',()=>sentimentAgent(diagnostics)),
     job('Capital Agent',()=>etfAgent(diagnostics,now,key)),
     job('News Agent',()=>newsAgent(diagnostics,now)),
     pairJob,
-    job('BTC Positioning Agent',()=>positioningAgent('BTC',diagnostics,now)),
-    job('ETH Positioning Agent',()=>positioningAgent('ETH',diagnostics,now))
+    job('BTC Positioning Agent',()=>primaryPositioningAgent('BTC',diagnostics,now)),
+    job('ETH Positioning Agent',()=>primaryPositioningAgent('ETH',diagnostics,now)),
+    job('BTC Bybit Agent',()=>bybitPositioningAgent('BTC',diagnostics,now)),
+    job('ETH Bybit Agent',()=>bybitPositioningAgent('ETH',diagnostics,now))
   ]);
-  return {schema:1,version:VERSION,revision,runId,observedAt:iso(Date.now()),startedAt:iso(now),market:pair.btc||market,derivatives,sentiment,etf,news,eth:pair.eth,smt:pair.smt,positioning:{BTC:btcPositioning,ETH:ethPositioning},diagnostics:diagnostics.sort((a,b)=>a.name.localeCompare(b.name))};
+  return {schema:1,version:VERSION,revision,runId,observedAt:iso(Date.now()),startedAt:iso(now),market:pair.btc||market,derivatives,sentiment,etf,news,eth:pair.eth,smt:pair.smt,positioning:{BTC:btcPositioning,ETH:ethPositioning},bybit:{BTC:btcBybit,ETH:ethBybit},diagnostics:diagnostics.sort((a,b)=>a.name.localeCompare(b.name))};
 }
 async function main(){
   const data=await collect();

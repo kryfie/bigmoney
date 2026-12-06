@@ -60,9 +60,14 @@ export function summarizeWeek(rows,alerts,reports,from,to,cfg,carry=[]){
     latestRisk:filtered.at(-1)?.data.news.risk??null,
     evidence:[...newsItems.values()].filter(i=>i.security&&i.status!=='unverified').map(({source,title,url,date,status})=>({source,title,url,date,status}))};
   const signalAudit=auditObservations([...carry,...rows],from,to,cfg);
+  const venueComparison=Object.fromEntries(['BTC','ETH'].map(asset=>{
+    const counts={aligned:0,mixed:0,divergent:0,partial:0,unavailable:0,legacy:0};
+    for(const s of rows){const status=s.analysis?.positioning?.[asset]?.comparison?.status;counts[Object.hasOwn(counts,status)?status:'legacy']++;}
+    return [asset,counts];
+  }));
   return {from,to,observations:rows.length,validPrices:valid.length,firstObservation:rows[0]?.observedAt||null,lastObservation:rows.at(-1)?.observedAt||null,
     priceChange:first?.data?.market?.source===last?.data?.market?.source?pct(last?.data?.market?.price,first?.data?.market?.price):null,observedLow:prices.length?Math.min(...prices):null,observedHigh:prices.length?Math.max(...prices):null,
     etfSessions:[...etf].map(([date,flowUsd])=>({date,flowUsd})).sort((a,b)=>a.date.localeCompare(b.date)),etfNet:etf.size?[...etf.values()].reduce((a,b)=>a+b,0):null,
-    historyComparison:rows.at(-1)?.analysis?.historyComparison??null,signalAudit,legacySnapshots:rows.filter(s=>!!s.paper).length,alertsCount:alerts.length,reportsCount:reports.length,sourceHealth:[...sources.values()],newsAudit,smtAudit:smtAudit(rows,from,to),config:cfg,
+    historyComparison:rows.at(-1)?.analysis?.historyComparison??null,venueComparison,signalAudit,legacySnapshots:rows.filter(s=>!!s.paper).length,alertsCount:alerts.length,reportsCount:reports.length,sourceHealth:[...sources.values()],newsAudit,smtAudit:smtAudit(rows,from,to),config:cfg,
     notes:['To analiza sygnałów, nie portfel ani handel. Brak skalibrowanego modelu.','Min/max tylko z odczytów, nie pełne zakresy intraday.','Odczyty różnych giełd i USDT/USD nie są identyczne; zmiana kursu tylko dla tego samego źródła na końcach okresu.','Nie ma ciągłego monitoringu; GitHub Actions może opóźniać wykonania.','Nie ma kalibrowanego modelu prawdopodobieństwa: reguły i obserwowane wyniki nie są prognozą.']};
 }

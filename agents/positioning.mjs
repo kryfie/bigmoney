@@ -40,7 +40,7 @@ export function parsePositioning(asset,raw,now){
     funding:current!==null?{ratePct:rawRate*100,intervalHours:hours,normalized8h:current,at:iso(time),nextAt:iso(n(p.nextFundingTime)),baselineCount:normalized.length,baselineP10:normalized.length>=12?q(normalized,.1):null,baselineP90:normalized.length>=12?q(normalized,.9):null}:null,
     futuresFlow4h:futures&&Date.parse(futures.endAt)===cutoff?futures:null};
 }
-export async function positioningAgent(asset,diag,now=Date.now(),fetcher=fetchData){
+export async function positioningAgent(asset,diag,now=Date.now(),fetcher=fetchData,okxBackup=undefined){
   if(!['BTC','ETH'].includes(asset))return null;
   const sym=asset+'USDT',params='?symbol='+sym,period=params+'&period=1h&limit=26';
   const get=(name,doc,path)=>attempt(asset+' positioning · '+name,DOC+doc,()=>fetcher(BN+path),diag);
@@ -54,7 +54,7 @@ export async function positioningAgent(asset,diag,now=Date.now(),fetcher=fetchDa
   ]);
   const primary=parsePositioning(asset,{oi,accounts,top,history,premium,candles},now);
   if(primary.oi?.change4h!=null&&primary.accounts&&primary.funding?.baselineCount>=12&&primary.futuresFlow4h)return primary;
-  const backup=await okxPositioningAgent(asset,diag,now,fetcher);
+  const backup=okxBackup??await okxPositioningAgent(asset,diag,now,fetcher);
   const score=x=>[x.oi?.change4h!=null,!!x.accounts,x.funding?.baselineCount>=12,!!x.futuresFlow4h,!!x.topPositions].filter(Boolean).length;
   return score(backup)>score(primary)?backup:primary;
 }
@@ -107,4 +107,13 @@ async function okxPositioningAgent(asset,diag,now,fetcher){
     get('Swap taker flow','/rubik/stat/taker-volume-contract'+id+'&period=1H&limit=6&unit=0')
   ]);
   return parseOkxPositioning(asset,{oi,accounts,top,history,funding,spot,futures},now);
+}
+
+// OKX is the regular positioning source; Binance futures is only a fallback.
+// Maintain the legacy source-specific rules (and historical comparability checks).
+export async function primaryPositioningAgent(asset,diag,now=Date.now(),fetcher=fetchData){
+  if(!['BTC','ETH'].includes(asset))return null;
+  const okx=await okxPositioningAgent(asset,diag,now,fetcher);
+  if(okx.oi?.change4h!=null&&okx.accounts&&okx.funding?.baselineCount>=12&&okx.spotFlow4h&&okx.futuresFlow4h)return okx;
+  return positioningAgent(asset,diag,now,fetcher,okx);
 }
