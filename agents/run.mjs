@@ -8,7 +8,7 @@ import {sentimentAgent,etfAgent} from './context.mjs';
 import {newsAgent} from './news.mjs';
 import {iso,safeError} from './common.mjs';
 import {writeFile} from 'node:fs/promises';
-const VERSION='1.8.1';
+const VERSION='1.8.3';
 export async function collect({now=Date.now(),key=process.env.COINGLASS_API_KEY||'',runId=process.env.GITHUB_RUN_ID?process.env.GITHUB_RUN_ID+'-'+(process.env.GITHUB_RUN_ATTEMPT||'1'):'manual-'+Date.now(),revision=process.env.GITHUB_SHA||'local'}={}){
   const diagnostics=[];
   const job=async(name,fn)=>{try{return await fn();}catch(e){diagnostics.push({name,status:'error',error:safeError(e),at:iso(Date.now())});return null;}};

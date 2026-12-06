@@ -54,7 +54,7 @@ export function makeBriefData(payload,now=Date.now()){
     positioning:{BTC:positioning(d.positioning?.BTC,a.positioning?.BTC),ETH:positioning(d.positioning?.ETH,a.positioning?.ETH)},
     derivatives:{venue:pick(d.derivatives?.venue,['source','fundingPct','oiBtc','oiUsd','volume24h']),aggregate:pick(d.derivatives?.aggregate,['source','fundingPct','oiUsd','liquidations1h','liquidations4h','liquidations24h','long24h','short24h']),modelledLiquidationLevels:list(d.derivatives?.map?.levels).slice(0,6).map(x=>pick(x,['market','price','intensity']))},
     sentiment:pick(d.sentiment,['source','value','date','previous','weekAgo']),
-    ETF:d.etf?{...pick(d.etf,['source','last3','last5','stale']),last:pick(d.etf.last,['date','flowUsd']),rows:list(d.etf.rows).slice(-5).map(x=>pick(x,['date','flowUsd']))}:null,
+    ETF:d.etf?{...pick(d.etf,['source','last3','last5','stale','provisional']),last:pick(d.etf.last,['date','flowUsd','provisional']),rows:list(d.etf.rows).slice(-5).map(x=>pick(x,['date','flowUsd']))}:null,
     SMT:d.smt?{...pick(d.smt,['source','currency','asOf','correlation','correlationHours','ethBtcRatio','relative24h','status','reason']),btc:pick(d.smt.btc,['low','high','recentLow','recentHigh','brokeLow','brokeHigh','close']),eth:pick(d.smt.eth,['low','high','recentLow','recentHigh','brokeLow','brokeHigh','close'])}:null,
     historyModelReady:payload.historyModelReady===true,history:history(a.historyComparison),
     news:newsData(d.news),

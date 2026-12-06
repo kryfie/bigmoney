@@ -24,18 +24,51 @@ export function parseFarside(html){
   }
   return [...new Map(rows.map(x=>[x.date,x])).values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-20);
 }
+const CRYPTOETF_URL='https://mcp.cryptoetf.today/mcp';
+// Published fund-by-fund sessions (not the asset-level series, which includes
+// zero-filled weekends/holidays). Never convert an unreported fund to zero.
+export function parseCryptoETF(data){
+  if(data?.symbol!=='BTC'||!Array.isArray(data.days))throw new Error('Nieprawidłowy format CryptoETF');
+  const rows=[];
+  for(const d of data.days){
+    if(typeof d?.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date)||!Number.isFinite(Date.parse(d.date))||iso(Date.parse(d.date)).slice(0,10)!==d.date||[0,6].includes(new Date(d.date).getUTCDay()))continue;
+    if(!Number.isFinite(d.totalUsdM)||!Array.isArray(d.funds)||!d.funds.some(f=>Number.isFinite(f?.netFlowUsdM)))throw new Error('Niepełny format sesji CryptoETF');
+    if(new Set(d.funds.map(f=>f?.ticker)).size!==d.funds.length||d.funds.some(f=>!f?.ticker||(f.netFlowUsdM!==null&&!Number.isFinite(f.netFlowUsdM))))throw new Error('Nieprawidłowe dane funduszy CryptoETF');
+    const provisional=d.funds.some(f=>f.netFlowUsdM===null);
+    // The provider rounds each fund separately to 0.1m USD.
+    const reported=sum(d.funds.filter(f=>f.netFlowUsdM!==null).map(f=>f.netFlowUsdM));
+    if(Math.abs(reported-d.totalUsdM)>0.05*(d.funds.length+1)+1e-8)throw new Error('Niezgodna suma funduszy CryptoETF');
+    rows.push({date:d.date,flowUsd:Math.round(d.totalUsdM*1e6),provisional});
+  }
+  return [...new Map(rows.map(x=>[x.date,x])).values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-20);
+}
+export function decodeCryptoETF(text){
+  const messages=text.trim().startsWith('{')?[JSON.parse(text)]:text.split(/\r?\n\r?\n/).flatMap(event=>{const data=event.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');return data?[JSON.parse(data)]:[];});
+  const result=messages.find(x=>x.id===3)?.result;
+  if(!result||result.isError)throw new Error('Błąd odpowiedzi CryptoETF');
+  const data=result.structuredContent??JSON.parse(result.content?.find(x=>x.type==='text')?.text||'null');
+  const rows=parseCryptoETF(data);
+  if(!rows.length)throw new Error('Brak sesji CryptoETF');
+  return rows;
+}
+async function cryptoEtfRows(){
+  const response=await fetch(CRYPTOETF_URL,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream','MCP-Protocol-Version':'2025-03-26','User-Agent':'BigMoneyBTC/1.8.3 (personal research; read-only)'},body:JSON.stringify({jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'get_fund_flows',arguments:{asset:'btc'}}}),signal:AbortSignal.timeout(14000),redirect:'error'});
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  return decodeCryptoETF(await response.text());
+}
 export async function etfAgent(diagnostics, now=Date.now(), key=''){
   let rows=null,source=null;
   if(key){rows=await attempt('CoinGlass ETF','https://docs.coinglass.com/reference/etf-flows-history',async()=>{const d=await cgFetch('/api/etf/bitcoin/flow-history',key);const r=d.filter(x=>n(x.timestamp)>0&&n(x.flow_usd)!==null).map(x=>({date:iso(n(x.timestamp)).slice(0,10),flowUsd:n(x.flow_usd)})).sort((a,b)=>a.date.localeCompare(b.date)).slice(-20);if(!r.length)throw new Error('Brak sesji');return r;},diagnostics);if(rows)source='CoinGlass';}
   if(!rows){rows=await attempt('Farside ETF (publiczna tabela)','https://farside.co.uk/btc/',async()=>{const r=parseFarside(await fetchData('https://farside.co.uk/btc/',{type:'text'}));if(!r.length)throw new Error('Brak pełnych wierszy sesji / zmiana HTML');return r;},diagnostics);if(rows)source='Farside Investors';}
+  if(!rows){rows=await attempt('CryptoETF.today (zapasowe ETF)','https://cryptoetf.today/en/mcp',cryptoEtfRows,diagnostics);if(rows)source='CryptoETF.today';}
   if(!rows)return null;
   const ny=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
   const localHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));
   // Latest day may still be partial until evening NY. Retain only confirmed-ish older days.
   const closed=rows.filter(x=>x.date<ny||(x.date===ny&&localHour>=20));
   if(!closed.length)return null;
-  const last=closed.at(-1),recent=closed.slice(-3);
-  return {source,last,last3:recent.length===3?sum(recent.map(x=>x.flowUsd)):null,last5:closed.length>=5?sum(closed.slice(-5).map(x=>x.flowUsd)):null,rows:closed,stale:now-Date.parse(last.date+'T00:00:00Z')>5*86400000};
+  const last=closed.at(-1),rolling=count=>{const tail=closed.slice(-count);return tail.length===count&&!tail.some(x=>x.provisional)?sum(tail.map(x=>x.flowUsd)):null;};
+  return {source,last,last3:rolling(3),last5:rolling(5),rows:closed.filter(x=>!x.provisional),provisional:!!last.provisional,stale:!!last.provisional||now-Date.parse(last.date+'T00:00:00Z')>5*86400000};
 }
 export function parseRSS(xml,source){
   return [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(m=>{
