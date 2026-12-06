@@ -1,0 +1,121 @@
+name: Big Money — test innych giełd
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sprawdź publiczne dane BTC i ETH (Gate.io / Bitget)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime, json, math, os, time, urllib.request, urllib.error
+          from concurrent.futures import ThreadPoolExecutor
+
+          H = 3600
+          now = time.time()
+          cutoff = int(now//H)*H
+          def get(url):
+              req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"BigMoney/1.8.5 public market test"})
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  return json.load(response)
+          def number(value):
+              if value is None or value == "" or isinstance(value, bool):
+                  raise ValueError("missing number")
+              result = float(value)
+              if not math.isfinite(result):
+                  raise ValueError("invalid number")
+              return result
+          def ready(rows):
+              # Validate the same observation hour, plus exact 4/24h reference points.
+              latest = next((t for t in (cutoff, cutoff-H) if t in rows), None)
+              if latest is None or latest-4*H not in rows or latest-24*H not in rows:
+                  raise ValueError("missing recent hourly OI/account data or 4h/24h reference")
+              t = latest
+              q, share = rows[t]
+              if not (q > 0 and 0 <= share <= 1 and rows[t-4*H][0] > 0 and rows[t-24*H][0] > 0):
+                  raise ValueError("invalid market metrics")
+              return t,share,(q/rows[t-4*H][0]-1)*100,(q/rows[t-24*H][0]-1)*100
+          def funding(rate, interval, due):
+              rate, interval, due = number(rate), number(interval), number(due)
+              if interval not in (1,2,4,8) or not (now < due <= now+interval*H+120):
+                  raise ValueError("invalid funding interval or next settlement")
+              return rate*100*8/interval
+          def gate(asset):
+              base="https://api.gateio.ws/api/v4/futures/usdt"
+              stats=get(f"{base}/contract_stats?contract={asset}_USDT&interval=1h&limit=26")
+              contract=get(f"{base}/contracts/{asset}_USDT")
+              if contract.get("name") != asset+"_USDT":
+                  raise ValueError("unexpected instrument")
+              rows={}
+              for x in stats:
+                  t=int(x["time"])
+                  if t>cutoff or t%H: continue
+                  ratio=number(x["lsr_account"])
+                  if t in rows or ratio<0: raise ValueError("invalid/duplicate hourly data")
+                  rows[t]=(number(x["open_interest"]),ratio/(1+ratio))
+              return (*ready(rows),funding(contract.get("funding_rate_indicative"),number(contract["funding_interval"])/H,contract["funding_next_apply"]))
+          def bitget(asset):
+              base="https://api.bitget.com/api/v3/market"
+              symbol=asset+"USDT"
+              def result(path):
+                  x=get(base+path)
+                  if x.get("code")!="00000": raise ValueError("Bitget response code "+str(x.get("code")))
+                  if abs(number(x["requestTime"])/1000-time.time())>300: raise ValueError("stale API response")
+                  return x["data"]
+              interest=result(f"/open-interest-history?symbol={symbol}&period=1h")["list"]
+              accounts=result(f"/futures-long-short?symbol={symbol}&period=1h")
+              f=next(x for x in result(f"/current-fund-rate?category=USDT-FUTURES&symbol={symbol}") if x["symbol"]==symbol)
+              use_single=any(x.get("oneSideOpenInterest") is not None for x in interest)
+              oi={}
+              for x in interest:
+                  t=int(x["timestamp"])//1000
+                  if x.get("symbol")!=symbol or t>cutoff or t%H: continue
+                  if t in oi: raise ValueError("duplicate OI")
+                  oi[t]=number(x.get("oneSideOpenInterest" if use_single else "openInterest"))
+              ratios={}
+              for x in accounts:
+                  t=int(x["ts"])//1000
+                  if t>cutoff or t%H: continue
+                  long,short=number(x["longRatio"]),number(x["shortRatio"])
+                  if t in ratios or min(long,short)<0 or max(long,short)>1 or abs(long+short-1)>.002:
+                      raise ValueError("invalid/duplicate account ratios")
+                  ratios[t]=long
+              # Historical references need OI only; the most recent row must have both.
+              rows={t:(q,ratios.get(t,0)) for t,q in oi.items()}
+              t=next((v for v in (cutoff,cutoff-H) if v in oi and v in ratios),None)
+              if t is None: raise ValueError("no aligned account/OI hour")
+              rows={v:x for v,x in rows.items() if v<=t}
+              return (*ready(rows),funding(f["fundingRate"],f["fundingRateInterval"],number(f["nextUpdate"])/1000))
+          def probe(name,fn):
+              results=[]
+              for a in ("BTC","ETH"):
+                  try:
+                      t,share,oi4,oi24,rate=fn(a)
+                      msg=f"OK | {datetime.datetime.fromtimestamp(t,datetime.timezone.utc):%H:%M} UTC | LONG {share*100:.2f}% | OI 4h {oi4:+.2f}% | OI 24h {oi24:+.2f}% | funding/8h {rate:+.5f}%"
+                      results.append((name,a,True,msg))
+                  except urllib.error.HTTPError as e:
+                      results.append((name,a,False,f"HTTP {e.code}"))
+                  except Exception as e:
+                      results.append((name,a,False,str(e)[:160].replace("\n"," ")))
+                  # Bitget ratio endpoint is limited to 1 request per second per IP.
+                  time.sleep(1.1)
+              return results
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              jobs=[pool.submit(probe,"Gate.io",gate),pool.submit(probe,"Bitget",bitget)]
+              results=[r for job in jobs for r in job.result()]
+          lines=["## Dostępność źródeł z runnera GitHub Actions","","| Giełda | Aktywo | Wynik |","|---|---|---|"]
+          for name,asset,ok,msg in results:
+              msg=msg.replace("|"," · ")
+              print(f"{name} {asset}: {'OK' if ok else 'BŁĄD'}: {msg}")
+              lines.append(f"| {name} | {asset} | {'✅' if ok else '❌'} {msg} |")
+          eligible=[name for name in ("Gate.io","Bitget") if sum(ok for n,a,ok,m in results if n==name)==2]
+          lines += ["", "Rekomendowany kandydat: **"+(eligible[0] if eligible else "brak kompletnego źródła") +"**"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as file:
+              file.write("\n".join(lines)+"\n")
+          print(lines[-1])
+          if not eligible: raise SystemExit(1)
+          PY
