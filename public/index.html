@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0b0e13">
+<title>Big Money BTC · Terminal</title>
+<link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="brand"><div class="mark">₿</div><div><strong>BIG MONEY</strong><small>BTC / TERMINAL 01</small></div></div><div class="top-right"><span class="live" id="health"><i></i> Łączenie</span><button class="ghost" id="refresh" title="Odśwież zapisane dane">↻ <span>Odśwież</span></button><form action="/auth/logout" method="post"><button class="ghost" type="submit">Wyloguj</button></form></div></header>
+<main>
+<div class="intro"><div><p class="eyebrow">PERSONAL MARKET INTELLIGENCE</p><h1>Centrum dowodzenia<span>.</span></h1><p class="muted" id="updated">Oczekiwanie na dane od agentów…</p></div><div class="pill model">● WYWIAD RYNKOWY · bez handlu</div></div>
+<div id="banner" class="banner hidden"></div>
+<nav class="nav" aria-label="Sekcje"><button data-tab="overview" class="active">Rynek</button><button data-tab="evaluate">Sprawdź pomysł</button><button data-tab="reports">Raporty</button><button data-tab="agents">Agenci i źródła</button></nav>
+<section id="overview" class="tab">
+<div class="section-head"><div><p class="eyebrow">BIG MONEY OUTLOOK · 24H</p><h2>Sytuacja w skrócie</h2></div><span class="tag">Dane historyczne ≠ prognoza</span></div>
+<article class="card outlook-card" id="outlook"></article>
+<article class="card ai-brief">
+<div><p class="eyebrow">BIG MONEY · ANALIZA + AUDYT</p><h2>Raport do ChatGPT</h2><p class="muted">Jeden plik: ostatni odczyt BTC/ETH, porównanie historyczne i audyt 7 dni (wyniki 4/24/72h). Pobierz i załącz w rozmowie z ChatGPT.</p></div>
+<div class="download-row"><a class="primary disabled-link" id="downloadReport" href="/api/export" aria-disabled="true">↓ Pobierz raport do ChatGPT</a></div>
+<p class="tiny muted" id="briefStatus" role="status">Oczekiwanie na odczyt agentów.</p>
+<p class="tiny muted">Raport JSON jest generowany dopiero po kliknięciu. Nic nie jest wysyłane automatycznie.</p>
+</article>
+<div class="section-head"><div><p class="eyebrow">MARKET POSITIONING · PRZED RUCHEM</p><h2>Gdzie rynek jest zatłoczony?</h2></div><span class="tag">Hipotezy, nie cudze zamiary</span></div>
+<div id="positioning" class="positioning-grid"></div>
+<div class="section-head"><div><p class="eyebrow">REFERENCYJNY KURS I DECYZJA</p><h2>Scenariusz → BUY / SELL / WAIT</h2></div></div>
+<div class="hero-grid">
+<article class="card hero"><div class="card-top"><span class="small">BITCOIN · KURS REFERENCYJNY</span><span class="symbol">BTC</span></div><div class="price" id="btc">—</div><div class="change" id="change24">—</div><p class="muted tiny" id="price-source">Źródło: brak danych</p><div class="chart-wrap"><svg id="chart" viewBox="0 0 760 220" role="img" aria-label="Wykres zapisanych odczytów BTC"></svg></div><div class="chart-foot"><span>Ostatnie odczyty agentów · nie notowania tickowe</span><span id="chartRange">—</span></div></article>
+<article class="card decision-card"><span class="small">SYGNAŁ BTC · HIPOTEZA</span><div class="decision" id="decision">WAIT</div><div class="muted" id="decisionReason">Najpierw dane, potem decyzja.</div><p class="tiny muted">BUY: warunki wzrostowe. SELL: sygnał defensywny. WAIT: brak nowego sygnału, nie polecenie zamknięcia pozycji.</p><details class="fold"><summary>Szczegóły reguł BUY / SELL</summary><div class="decision-list" id="checks"></div></details><div class="subline">Hipotezy w tym odczycie <b id="observationCount">—</b></div></article>
+</div>
+<div class="section-head"><div><p class="eyebrow">ANALIZA</p><h2>Pięć pytań Big Money</h2></div><span class="muted tiny">Jawne reguły i testowane hipotezy</span></div><div id="questions" class="questions"></div>
+<div class="section-head"><div><p class="eyebrow">RYNEK PORÓWNAWCZY</p><h2>Ethereum i SMT</h2></div></div>
+<div class="card pair-card" id="pair"></div>
+<div class="section-head"><div><p class="eyebrow">FAKTY PRZED EMOCJAMI</p><h2>Bezpieczeństwo i wiarygodność</h2></div></div>
+<div class="card" id="news"></div>
+<details class="fold market-detail"><summary>Więcej danych i analiza rynku</summary>
+<div class="metric-grid" id="metrics"></div>
+<div class="lower-grid"><article class="card"><div class="section-head compact"><h2>Płynność</h2><span class="tag">Order book</span></div><div id="liquidity"></div></article><article class="card"><div class="section-head compact"><h2>Alerty</h2><span class="tag">Ostatnie 40</span></div><div id="alerts"></div></article></div>
+</details>
+</section>
+<section id="evaluate" class="tab hidden">
+<div class="section-head"><div><p class="eyebrow">DRUGA OPINIA</p><h2>Sprawdź pomysł na transakcję</h2></div></div>
+<div class="card trade-form"><p class="muted">Wpisz zamiar związany z BTC lub ETH. Panel sprawdzi go według hipotezy pozycjonowania i jawnych reguł i spróbuje pobrać świeże notowania. To kalkulator scenariusza, nie doradca ani automat tradingowy.</p>
+<form id="ideaForm">
+<label for="ideaIntent">Co rozważasz?</label>
+<input id="ideaIntent" type="text" maxlength="180" required placeholder="Chcę kupić BTC teraz">
+<div class="idea-input-grid">
+<div><label for="ideaMode">Instrument referencyjny</label><select id="ideaMode"><option value="spot">Spot · x1</option><option value="perpetual">Kontrakt liniowy USDT · test x1–x10</option></select></div>
+<div><label for="ideaLeverage">Dźwignia do sprawdzenia</label><select id="ideaLeverage" disabled><option value="1">x1</option><option value="2">x2</option><option value="3">x3</option><option value="4">x4</option><option value="5">x5</option><option value="6">x6</option><option value="7">x7</option><option value="8">x8</option><option value="9">x9</option><option value="10">x10</option></select></div>
+<div><label for="ideaMargin">Kapitał / marża (w walucie kwotowania)</label><input id="ideaMargin" type="number" min="0.01" max="100000000" step="any" placeholder="np. 100" required></div>
+<div><label for="ideaRisk">Limit planowanej straty (ta sama waluta)</label><input id="ideaRisk" type="number" min="0.01" step="any" placeholder="np. 10" required></div>
+</div>
+<div id="ideaLiquidationWrap" class="hidden"><label for="ideaLiquidation">Cena likwidacji z kalkulatora platformy (opcjonalna)</label><input id="ideaLiquidation" type="number" min="0.000001" step="any" placeholder="Dla tego samego kontraktu, rozmiaru i dźwigni"><p class="tiny muted">Bez tej wartości kontrakt nie przejdzie kontroli likwidacji. Model nie wylicza ceny likwidacji. Zmiana dźwigni wymaga nowej ceny z platformy.</p></div>
+<button class="primary idea-submit" id="ideaSubmit" type="submit">Oceń pomysł</button>
+<p class="tiny muted">Zapytanie nie jest zapisywane. x10 to limit testu matematycznego, nie limit prawny ani dostępność produktu. Dla instrumentów objętych ograniczeniami CFD sprawdź obowiązujące limity; nie obchodź ograniczeń. Kontrakty lewarowane mogą prowadzić do utraty depozytu lub większych strat.</p>
+</form>
+</div><div class="card trade-result" id="ideaResult" aria-live="polite"><div class="empty">Wpisz zamiar i własny limit straty. Nie zakładamy Twojego salda.</div></div>
+</section>
+<section id="reports" class="tab hidden"><div class="section-head"><div><p class="eyebrow">JOURNAL</p><h2>Historia raportów</h2></div><span class="tag">07:00 / 15:30* / 21:00</span></div><p class="muted">* Popołudniowy w dni robocze. Raport powstaje przy pierwszym wykonaniu w oknie czasowym; Actions może się opóźniać.</p><div id="reportList"></div></section>
+<section id="agents" class="tab hidden"><div class="section-head"><div><p class="eyebrow">SYSTEM STATUS</p><h2>Agenci i jakość danych</h2></div><span class="tag">Odczyt co 30 minut</span></div><div class="agent-grid" id="agentCards"></div><article class="card"><h2>Diagnostyka ostatniego uruchomienia</h2><p class="muted">Opcjonalne źródła nie są błędami. Dane niedostępne nie są zerami.</p><div class="table-wrap" id="diagnostics"></div></article></section>
+
+<footer>BIG MONEY BTC · v1.8 · prywatny wywiad rynkowy. Brak gwarancji wyników. Dane nie są kompletne ani ciągłe.</footer>
+</main>
+</body></html>

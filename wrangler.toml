@@ -1,0 +1,13 @@
+name = "big-money-btc"
+main = "worker/index.mjs"
+compatibility_date = "2026-01-01"
+workers_dev = true
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+[[d1_databases]]
+binding = "DB"
+database_name = "big-money-btc"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"

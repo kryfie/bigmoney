@@ -1,0 +1,36 @@
+name: Big Money — historia wieloletnia
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: big-money-history
+  cancel-in-progress: false
+jobs:
+  history:
+    if: ${{ vars.PANEL_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Data cache key
+        id: cache_date
+        run: echo "date=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .history-cache
+          key: btc-public-archives-v1-${{ steps.cache_date.outputs.date }}
+          restore-keys: |
+            btc-public-archives-v1-
+      - name: Validate archive parser
+        run: python3 -m unittest discover -s tests -p 'test_history.py'
+      - name: Build and upload historical cohorts
+        run: python3 agents/history.py --start 2021-01-01 --cache .history-cache --out history-model.local.json --workers 12 --upload
+        env:
+          PANEL_URL: ${{ vars.PANEL_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}

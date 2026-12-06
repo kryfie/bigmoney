@@ -1,0 +1,26 @@
+name: Big Money — agenci BTC
+on:
+  schedule:
+    - cron: '3,33 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: big-money-agents
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: ${{ vars.PANEL_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pobierz, oceń i zapisz dane
+        run: node agents/run.mjs
+        env:
+          PANEL_URL: ${{ vars.PANEL_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          COINGLASS_API_KEY: ${{ secrets.COINGLASS_API_KEY }}

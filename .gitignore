@@ -1,0 +1,15 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+*.local.json
+*.zip
+
+wrangler.local.toml
+.dev.vars.*
+
+.history-cache/
+__pycache__/
+*.pyc

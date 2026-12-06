@@ -1,0 +1,33 @@
+{
+  "version": "1.8.0",
+  "timezone": "Europe/Warsaw",
+  "feeBps": 10,
+  "slippageBps": 10,
+  "minRR": 2,
+  "minStopPercent": 3,
+  "maxStopPercent": 12,
+  "minFourHourChange": 0.7,
+  "minSpotBuyShare": 0.51,
+  "maxEntry24hLoss": -10,
+  "alertMove4hPercent": 5,
+  "alertLiquidation1hUsd": 500000000,
+  "alertLiquidation4hUsd": 1000000000,
+  "alertCooldownHours": 4,
+  "stalePriceMinutes": 20,
+  "schedule": {
+    "morning": "07:00",
+    "afternoon": "15:30",
+    "evening": "21:00",
+    "weekly": "Sunday evening",
+    "pollMinutes": 30
+  },
+  "minEtfFlowUsd": -500000000,
+  "smtBreakMarginPercent": 0.1,
+  "smtMinCorrelation": 0.6,
+  "positioning": {
+    "crowdedAccountShare": 0.6,
+    "minFunding8hPct": 0.01,
+    "minOiGrowth4hPct": 1.5,
+    "flowShare": 0.51
+  }
+}
