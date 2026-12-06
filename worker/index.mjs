@@ -8,7 +8,7 @@ import {carryInMs} from '../core/observations.mjs';
 import {validHistoryModel,historyComparison} from '../core/history.mjs';
 import {dueSlots,alertCandidates,compareRows,summarizeWeek,localParts} from '../core/report.mjs';
 import {buildCombinedReport} from '../core/brief.mjs';
-const HEADER={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"};
+const HEADER={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"};
 const response=(body,status=200,extra={})=>new Response(body,{status,headers:{...HEADER,...extra}});
 const json=(data,status=200,extra={})=>response(JSON.stringify(data),status,{'Content-Type':'application/json; charset=utf-8',...extra});
 const redirect=(path,cookieValue)=>response(null,303,{Location:path,...(cookieValue?{'Set-Cookie':cookieValue}:{})});
