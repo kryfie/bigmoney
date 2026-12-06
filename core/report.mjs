@@ -62,8 +62,15 @@ export function summarizeWeek(rows,alerts,reports,from,to,cfg,carry=[]){
   const signalAudit=auditObservations([...carry,...rows],from,to,cfg);
   const venueComparison=Object.fromEntries(['BTC','ETH'].map(asset=>{
     const counts={aligned:0,mixed:0,divergent:0,partial:0,unavailable:0,legacy:0};
-    for(const s of rows){const status=s.analysis?.positioning?.[asset]?.comparison?.status;counts[Object.hasOwn(counts,status)?status:'legacy']++;}
-    return [asset,counts];
+    const sources={};
+    for(const s of rows){
+      const c=s.analysis?.positioning?.[asset]?.comparison,status=Object.hasOwn(counts,c?.status)?c.status:'legacy';
+      counts[status]++;
+      const venue=['Gate','Bitget'].includes(c?.secondaryVenue)?c.secondaryVenue:c?.bybitSource?'Bybit':'Brak źródła';
+      sources[venue]??={aligned:0,mixed:0,divergent:0,partial:0,unavailable:0,legacy:0};
+      sources[venue][status]++;
+    }
+    return [asset,{...counts,bySource:sources}];
   }));
   return {from,to,observations:rows.length,validPrices:valid.length,firstObservation:rows[0]?.observedAt||null,lastObservation:rows.at(-1)?.observedAt||null,
     priceChange:first?.data?.market?.source===last?.data?.market?.source?pct(last?.data?.market?.price,first?.data?.market?.price):null,observedLow:prices.length?Math.min(...prices):null,observedHigh:prices.length?Math.max(...prices):null,
