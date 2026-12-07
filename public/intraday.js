@@ -67,9 +67,10 @@
     if(!f){card.append(e('div','small',a+' · INTRADAY'),e('h3','','Oczekiwanie na pierwszy odczyt'),e('p','muted','Po włączeniu monitoringu dane pojawią się automatycznie.'));return card;}
     const s=f.state||{phase:'WAIT'},late=now()-f.at>150000||!f.spotFresh||now()-f.priceAt>150000||!enabled||!!lastError;
     const available=!late&&f.ready;
-    const status=available?label(s):enabled?'BRAK PEŁNYCH DANYCH':'WSTRZYMANO';
+    const warmup=!late&&!f.ready&&finite(f.contiguousM1)&&!f.levels;
+    const status=available?label(s):enabled?(warmup?'ODBUDOWA M1':'BRAK PEŁNYCH DANYCH'):'WSTRZYMANO';
     const color=!available?'wait':s.phase==='WATCH'?'watch':s.phase==='M1 BREAK'?'break':s.phase==='CONFIRMED'?s.side.toLowerCase():'wait';
-    const head=e('div','id-asset-head'),left=e('div');left.append(e('span','small',a+' · PERPETUAL'),e('div','id-price',quote(f.price,a)),e('span','tiny muted',(f.priceSource||'Binance spot')+' · zamknięcie M1 '+clock(f.priceAt)+(late?' · OSTATNI ZAPIS / NIEAKTUALNE':'')));head.append(left,e('span','id-status '+color,status));card.append(head);
+    const head=e('div','id-asset-head'),left=e('div');left.append(e('span','small',a+' · PERPETUAL'),e('div','id-price',quote(f.price,a)),e('span','tiny muted',(f.priceSource||'Binance spot')+(f.priceTransport==='websocket'?' · WebSocket':f.priceTransport==='rest'?' · REST':'')+' · zamknięcie M1 '+clock(f.priceAt)+(late?' · OSTATNI ZAPIS / NIEAKTUALNE':'')));head.append(left,e('span','id-status '+color,status));card.append(head);
     const steps=e('div','id-steps'),phase=['WATCH','M1 BREAK','CONFIRMED'].indexOf(s.phase);
     [['01 · M15 / M5','WATCH','Budowa hipotezy'],['02 · M1','BREAK','Pierwsze wybicie'],['03 · M5 + M1','CONFIRMED','Retest i flow']].forEach((v,i)=>{
       const cell=e('div','id-step'+(available&&i===phase?' active':available&&i<phase?' done':''));
@@ -77,7 +78,8 @@
     });card.append(steps);
     const next=e('div','id-next'),short=s.side==='SHORT',dir=short?'poniżej':'powyżej',v=number(s.level),threshold=s.level*(1+(short?-1:1)*.0002),op=number(s.opposite);
     let explanation='Czekamy na zgodność pozycjonowania, wzrostu OI i przepływu spot.',detail='Nie ma aktywnego scenariusza; obserwujemy lokalne granice.';
-    if(!available){explanation='Nie potwierdzamy sygnałów na brakujących lub starych danych.';detail=Object.values(f.sources||{}).some(d=>d.status==='limited')?'OKX/Gate ogranicza zapytania (429). Ostatnia znana cena i wykres pozostają widoczne jako nieaktualne. Ponowna próba zgodnie z limitem.':'Ostatni zapis pozostaje widoczny, jeśli został pobrany. Sprawdź status źródeł i monitoringu.';}
+    if(warmup){explanation='Odbudowa ciągłości świec M1: '+Math.min(f.contiguousM1,39)+' / 35–39 min.';detail='Cena jest świeża. Do wyznaczenia aktualnego zakresu potrzebujemy pełnych kolejnych M5; nie odtwarzamy utraconych świec z domysłów.';}
+    else if(!available){explanation='Nie potwierdzamy sygnałów na brakujących lub starych danych.';detail=Object.values(f.sources||{}).some(d=>d.status==='limited')?'OKX/Gate ogranicza zapytania (429). Ostatnia znana cena i wykres pozostają widoczne jako nieaktualne. Ponowna próba zgodnie z limitem.':'Ostatni zapis pozostaje widoczny, jeśli został pobrany. Sprawdź status źródeł i monitoringu.';}
     else if(s.phase==='WATCH'){explanation='Czekamy na zamknięcie M1 '+dir+' '+number(threshold)+' USDT.';detail='Poziom hipotezy '+v+' USDT; przeciwna granica '+op+' USDT. To jeszcze nie jest potwierdzenie.';}
     else if(s.phase==='M1 BREAK'){
       explanation=!s.m5At?'Czekamy na zamknięcie M5 '+dir+' '+number(threshold)+' USDT.':!s.retestAt?'Czekamy na nieudany retest M1 poziomu '+v+' USDT po M5.':'Czekamy na zgodną presję z zamkniętej M5 spot po reteście i utrzymanie wybicia.';
@@ -127,7 +129,7 @@
     $('#idNavDot').className='id-nav-dot '+(complete?'ok':enabled?'late':'');
     $('#idStart').disabled=busy;$('#idStart').textContent=enabled?'Wstrzymaj monitoring':'Włącz monitoring';
     $('#idRunTitle').textContent=enabled?'Monitoring włączony · 24/7':'Monitoring wyłączony';
-    $('#idRunInfo').textContent='Ostatni przebieg: '+full(data.lastRun?.completedAt)+' · Następna próba: '+clock(data.nextAt)+' · Cel: odczyt co minutę.';
+    $('#idRunInfo').textContent='Ostatni przebieg: '+full(data.lastRun?.completedAt)+' · Następna próba: '+clock(data.nextAt)+' · Cel: odczyt co minutę.'+(data.stream?' · WebSocket OKX: '+(data.stream.connected?'połączony':data.enabled?'oczekuje na połączenie':'wyłączony')+'.':'');
     const pair=$('#idPair');pair.replaceChildren(...['BTC','ETH'].map(a=>assetCard(a,data.assets?.[a],enabled)));
     audit(data.events||[]);
   }

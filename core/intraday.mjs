@@ -119,12 +119,16 @@ export function marketFrame({spot=[],priceCandles=spot,futures=[],spotFlow=null,
   const primary=eligible(okx)?{name:'OKX',...okx}:eligible(gt)?{name:'Gate',...gt}:null;
   const other=primary?.name==='OKX'?gt:okx;
   const m15range=range(m15,4,15);
+  let contiguousM1=0;
+  for(let i=priceCandles.length-1;i>=0;i--){if(i<priceCandles.length-1&&priceCandles[i+1].t-priceCandles[i].t!==MIN)break;contiguousM1++;}
+  // Do not pick older completed M5 ranges across a gap in the stream.
+  const currentLevels=levels&&five&&levels.at===five.t-5*MIN?levels:null;
   const spotFresh=!!c&&now-c.t<=RULES.maxSpotAgeMs;
   return {at:now,revision:RULES.revision,price:c?.c??null,priceAt:c?.t??null,priceSource,spotFlowSource,futuresFlowSource,spotFlowAt,futuresFlowAt,flowWindow:spotFlow===null?'rolling':'closed-5m',spotFresh,latest:c??null,
     m5:five??null,m15:fifteen??null, m15Range:m15range,
-    m15Move:fifteen?change(fifteen.o,fifteen.c):null,levels,
+    m15Move:fifteen?change(fifteen.o,fifteen.c):null,levels:currentLevels,contiguousM1,
     spotBuy,priorBuy,futuresBuy,okx,gate:gt,primary,other,
-    ready:!!(spotFresh&&levels&&recent.length===5&&valid(spotBuy)&&(spotFlow===null||sp?.t<=c.t)&&primary&&five&&fifteen&&now-five.t<=7*MIN&&now-fifteen.t<=17*MIN),
+    ready:!!(spotFresh&&currentLevels&&recent.length===5&&valid(spotBuy)&&(spotFlow===null||sp?.t<=c.t)&&primary&&five&&fifteen&&now-five.t<=7*MIN&&now-fifteen.t<=17*MIN),
     sources,chart:priceCandles.slice(-90).map(x=>({t:x.t,c:x.c})),candles:priceCandles};
 }
 export function watchChecks(frame,side){

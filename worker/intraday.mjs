@@ -1,5 +1,6 @@
 import {ASSETS,MIN,RULES,advance,displayFrame,updateAudit} from '../core/intraday.mjs';
-import {collectIntraday} from './intraday-source.mjs';
+import {collectIntraday,mergeRows} from './intraday-source.mjs';
+import {OKXCandleStream} from './intraday-stream.mjs';
 
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const nextMinute=now=>Math.floor(now/MIN)*MIN+MIN+8000;
@@ -15,6 +16,17 @@ export class IntradayMonitor {
     this.sql.exec('CREATE INDEX IF NOT EXISTS events_pending ON events(asset,pending)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS minutes (asset TEXT NOT NULL, at INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(asset,at))');
     this.sql.exec('CREATE INDEX IF NOT EXISTS minutes_at ON minutes(at)');
+    // One upstream socket for both instruments. Only completed candles are persisted.
+    this.stream=new OKXCandleStream({
+      enabled:()=>this.get('enabled',false),
+      retry:this.get('streamRetry',{}),onRetry:retry=>this.put('streamRetry',retry),
+      onCandles:(asset,rows)=>{
+        if(!this.get('enabled',false))return;
+        const key='streamCandles:'+asset,old=this.get(key,[]);
+        const merged=mergeRows(old,rows,300,Date.now());
+        if(JSON.stringify(old)!==JSON.stringify(merged))this.put(key,merged);
+      }
+    });
   }
   one(query,...args){return this.sql.exec(query,...args).toArray()[0]??null;}
   get(key,fallback=null){const row=this.one('SELECT payload FROM meta WHERE key=?',key);return row?JSON.parse(row.payload):fallback;}
@@ -38,14 +50,14 @@ export class IntradayMonitor {
       return reply({ok:true,enabled:true,nextAt:await this.ctx.storage.getAlarm()});
     }
     if(path==='/pause'&&req.method==='POST'){
-      this.put('enabled',false);await this.ctx.storage.deleteAlarm();
+      this.put('enabled',false);this.stream.stop();await this.ctx.storage.deleteAlarm();
       return reply({ok:true,enabled:false});
     }
     if(path==='/status'&&req.method==='GET'){
       const now=Date.now(),enabled=this.get('enabled',false),lastRun=this.get('lastRun');
       const assets=Object.fromEntries(ASSETS.map(a=>[a,this.asset(a)]));
       const events=this.sql.exec('SELECT payload FROM events WHERE at>=? ORDER BY at DESC LIMIT 50',now-RULES.retentionDays*day).toArray().map(x=>JSON.parse(x.payload));
-      return reply({schema:1,rules:RULES,enabled,serverTime:now,lastRun,nextAt:await this.ctx.storage.getAlarm(),assets,events});
+      return reply({schema:1,rules:RULES,enabled,serverTime:now,lastRun,stream:this.stream.snapshot(),nextAt:await this.ctx.storage.getAlarm(),assets,events});
     }
     if(path==='/export'&&req.method==='GET'){
       const now=Date.now(),from=now-RULES.retentionDays*day;
@@ -67,6 +79,7 @@ export class IntradayMonitor {
     const order=Math.floor(now/MIN)%2===0?ASSETS:[...ASSETS].reverse();
     let lastStarted=null;
     try{
+      await this.stream.ensure();
       for(const asset of order){
         if(!this.get('enabled',false))break;
         try{
@@ -77,7 +90,7 @@ export class IntradayMonitor {
           if(!this.get('enabled',false))break;
           lastStarted=Date.now();
           const cache=this.get('sourceCache:'+asset,{});
-          const frame=await collectIntraday(asset,{now:lastStarted,getNow:Date.now,cache,limits});
+          const frame=await collectIntraday(asset,{now:lastStarted,getNow:Date.now,cache,limits,stream:{...this.stream.snapshot(),rows:this.get('streamCandles:'+asset,[])}});
           if(!this.get('enabled',false))break;
           const previousData=this.asset(asset),previous=previousData?.state;
           const {state,events}=advance(asset,previous,frame);

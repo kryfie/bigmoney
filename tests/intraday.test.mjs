@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {MIN,RULES,aggregate,parseCandles,parseOKXCandles,parseOKXFlow,parseGate,parseOKX,marketFrame,advance,updateAudit,watchChecks} from '../core/intraday.mjs';
 import {collectIntraday} from '../worker/intraday-source.mjs';
+import {OKXCandleStream,streamCandles,connectStream,STREAM_URL} from '../worker/intraday-stream.mjs';
 import {IntradayMonitor} from '../worker/intraday.mjs';
 import worker from '../worker/index.mjs';
 import {makeSession} from '../worker/auth.mjs';
@@ -150,6 +151,50 @@ test('independent source data remains visible even when price unavailable',async
   const frame=await collectIntraday('ETH',{now:T+1,request:async url=>url.includes('/market/candles')?Response.json({code:'50011'}):fakeRequest(T)(url)});
   assert.equal(frame.price,null);assert.equal(frame.ready,false);assert.equal(frame.spotBuy,.4);assert.equal(frame.futuresBuy,.55);
   assert.equal(frame.sources.priceCandles.status,'limited');assert.equal(frame.sources.spotFlow.status,'ok');
+});
+const wsMessage=(asset,t,confirm='1')=>JSON.stringify({arg:{channel:'candle1m',instId:asset+'-USDT-SWAP'},data:[[String(t-MIN),'100','101','99','100','1','1','100',confirm]]});
+test('WS validates instrument, candle alignment and completion; subscribes both and reconnects with backoff',async()=>{
+  let t=T+1,enabled=true,calls=0,saved=[],retry={},sock;
+  class MockSocket{
+    constructor(){this.readyState=1;this.events={};this.sent=[];}
+    addEventListener(name,fn){this.events[name]=fn;}
+    accept(){}
+    send(s){this.sent.push(s);}
+    close(){this.readyState=3;this.events.close?.();}
+    emit(s){this.events.message?.({data:s});}
+  }
+  const stream=new OKXCandleStream({clock:()=>t,enabled:()=>enabled,timers:false,connect:async()=>{calls++;return sock=new MockSocket();},onCandles:(asset,rows)=>saved.push({asset,rows}),onRetry:r=>retry=r});
+  await stream.ensure();assert.equal(calls,1);assert.equal(stream.snapshot().connected,true);
+  assert.deepEqual(JSON.parse(sock.sent[0]).args.map(x=>x.instId),['BTC-USDT-SWAP','ETH-USDT-SWAP']);
+  sock.emit(wsMessage('BTC',T,'0'));sock.emit(wsMessage('DOGE',T));sock.emit(wsMessage('BTC',T+MIN));assert.equal(saved.length,0);
+  sock.emit(wsMessage('BTC',T));sock.emit(wsMessage('ETH',T));assert.equal(saved.length,2);
+  assert.equal(streamCandles(wsMessage('BTC',T),T+1).rows[0].t,T);
+  t+=21000;stream.heartbeat();assert.equal(sock.sent.at(-1),'ping');
+  t+=10001;stream.heartbeat();assert.equal(stream.snapshot().connected,false);assert.ok(retry.until>t);
+  await stream.ensure();assert.equal(calls,1);
+  t=retry.until;await stream.ensure();assert.equal(calls,2);enabled=false;stream.stop();assert.equal(stream.snapshot().connected,false);
+  await stream.ensure();assert.equal(calls,2);
+  await assert.rejects(connectStream(async(url,init)=>{assert.equal(url,STREAM_URL);assert.equal(init.headers.Upgrade,'websocket');return new Response('',{status:429,headers:{'Retry-After':'120'}});}),e=>e.retryMs===120000);
+});
+test('healthy WebSocket takes precedence over REST cooldown, preserves instrument and fills history',async()=>{
+  const stream={connected:true,rows:parseOKXCandles(okxCandles(T),T+1)};
+  const limits={'https://www.okx.com/api/v5/market/candles':{until:T+10*MIN,error:'HTTP 429',failures:4}},cache={};
+  let calls=0;
+  const frame=await collectIntraday('BTC',{now:T+1,cache,limits,stream,request:async url=>{if(url.includes('/market/candles'))calls++;return fakeRequest(T)(url);}});
+  assert.equal(calls,0);assert.equal(frame.ready,true);assert.equal(frame.priceTransport,'websocket');assert.equal(frame.sources.priceCandles.endpoint,'ws.okx.com');
+  assert.equal(frame.priceSource,'OKX BTC-USDT-SWAP');assert.ok(limits['https://www.okx.com/api/v5/market/candles']);
+  const gap={connected:true,rows:parseOKXCandles(okxCandles(T),T+1).slice(-5)};
+  const missing=await collectIntraday('ETH',{now:T+1,stream:gap,cache:{},limits,request:fakeRequest(T)});
+  assert.equal(missing.price,100);assert.equal(missing.spotFresh,true);assert.equal(missing.ready,false);assert.equal(missing.contiguousM1,5);
+  const old=await collectIntraday('BTC',{now:T+3*MIN,cache,limits,stream:{...stream,connected:false},request:fakeRequest(T+3*MIN)});
+  assert.equal(old.ready,false);assert.equal(old.spotFresh,false);assert.equal(old.price,100);assert.equal(old.sources.candleStream.status,'error');
+  const filled=await collectIntraday('ETH',{now:T+1,stream:gap,cache:{},limits:{},request:fakeRequest(T)});
+  assert.equal(filled.ready,true);assert.equal(filled.priceTransport,'websocket');assert.equal(filled.contiguousM1,90);
+});
+test('levels cannot bridge an old range and a new M5 after missing minutes',()=>{
+  const base=rawFrame(T),old=base.candles.slice(0,-10),recent=base.candles.slice(-5);
+  const frame=marketFrame({spot:[...old,...recent],futures:base.candles,gate:parseGate(gate(T),T+1),okxOI:parseOKX(okx(T),T+1),okxAccounts:parseOKX(okx(T,true),T+1)},T+1);
+  assert.equal(frame.contiguousM1,5);assert.equal(frame.levels,null);assert.equal(frame.ready,false);
 });
 test('old Binance episodes and audit cannot be compared against OKX swap',()=>{
   const old=advance('BTC',null,f(T));
