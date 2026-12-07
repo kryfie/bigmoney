@@ -1,8 +1,8 @@
-# Big Money v1.9.1 · Intraday
+# Big Money v1.9.2 · Intraday
 
 To rozszerzenie Big Money BTC v1.8.6 z naprawą harmonogramu v3. Nie jest nową stroną, nowym botem ani automatem tradingowym. Zachowuje dotychczasowe agenty, D1, historię, reguły i GitHub Actions.
 
-## Aktualizacja v1.9.1 (z v1.9.0)
+## Aktualizacja v1.9.2 (z v1.9.1)
 
 1. Rozpakuj ZIP w głównym katalogu istniejącego repo bigmoney, zachowując ścieżki folderów. Zastąp pliki o tych samych nazwach.
 2. GitHub Desktop: Commit to main, Push origin.
@@ -20,6 +20,15 @@ To rozszerzenie Big Money BTC v1.8.6 z naprawą harmonogramu v3. Nie jest nową 
 - Audyt: oddzielne zdarzenia WATCH, BREAK i CONFIRMED; ruch ceny tego samego instrumentu od zapamiętanego zamknięcia M1 do dokładnego zamknięcia po 5/15/30/60 min, z modelowym kosztem 0,10 pp. Brak świecy oznacza brak wyniku, nie zero. JSON obejmuje minutowe obserwacje oraz pełny dziennik ostatnich 7 dni. Nie jest to backtest PnL ani symulacja zleceń. Stare zapisy Binance pozostają w historii; aktywne epizody z innego instrumentu są unieważniane. Audyt Binance nie jest uzupełniany cenami OKX; oczekujące oceny bez właściwego źródła będą oznaczone jako brak. Podsumowanie OKX nie miesza wyników obu instrumentów.
 - Zakładka pokazuje jadące na żywo z serwera (odświeżane) hipotezy; bez kluczy giełdowych i bez zawierania transakcji.
 
+## Odporność na limity API
+
+- Cena OKX (oraz Gate) nadal sprawdzana co minutę, a pełne przedziały 5m nie są pobierane ponownie do następnego zamknięcia. Zapis świec jest ograniczony do ostatnich 300; gdy historia jest kompletna, odczyt minutowy pobiera ostatnie 12 rekordów i scala je po czasie.
+- Pamięć źródeł i limity są trwałe w istniejącym DO. Dane z opóźnionej pamięci giełdy nie cofają czasu ostatniej zamkniętej świecy.
+- Pierwsze zapytania BTC i ETH są od siebie oddalone o co najmniej 2,2 s. Kolejność aktywów jest naprzemienna.
+- Błąd HTTP 429 lub OKX 50011 wstrzymuje próby na danym endpointcie dla obu aktywów, zgodnie z Retry-After (jeśli podane) i rosnącą przerwą od 1 do 15 min. Nie obchodzimy limitu innym adresem. Po upływie przerwy działa ponowna próba.
+- Ostatnia znana cena i wykres nie znikają w razie chwilowego błędu; są oznaczone jako nieaktualne. Brak ceny nie ukrywa dostępnych danych spot/futures. Na niepełnej lub nieważnej cenie nie powstają nowe sygnały.
+- Nominalnie 4 zapytania/min dla obu aktywów (M1 i Gate) + 8 zapytań raz na 5 min = średnio 5,6 zapytania/min zamiast 12. Przy opóźnieniu danych mogą dojść próby uzupełnienia. Limity zewnętrzne nadal mogą występować.
+
 ## Cloudflare i koszty
 
 Próby co minutę przez pojedynczy SQLite-backed Durable Object (INTRADAY). Alarm sam ustawia kolejną próbę, istniejący cron co 10 min dodatkowo sprawdza jego żywotność. Stary harmonogram GitHub pozostaje niezależny.
@@ -33,5 +42,5 @@ Dokumentacja: https://developers.cloudflare.com/durable-objects/platform/pricing
 - npm test (testy istniejące + Intraday; parser, etapy, brak danych, audyt, SQLite, autoryzacja)
 - python3 -m unittest discover -s tests -p test_history.py
 - npx wrangler deploy --dry-run (bez wdrażania)
-- Test rzeczywistych publicznych odpowiedzi API OKX i Gate: oba aktywa kompletne (ready=true), 12 źródeł HTTP OK, ceny kontraktów i przepływy spot/futures. Nie jest to potwierdzenie rentowności. Test wykonany poza produkcyjnym Cloudflare.
+- Testy symulowanych błędów HTTP 429 i OKX 50011, respektowania Retry-After, przechowywania ceny i wykresu bez sygnału, ponownego użycia danych 5m, niezależnych źródeł i powrotu do działania. Nie jest to potwierdzenie rentowności ani gwarancja dostępności API.
 - Produkcyjne działanie odczytów i dostępność API wymagają potwierdzenia w panelu po deployu. Nie wdrażano ani nie zmieniano repozytorium zdalnego.

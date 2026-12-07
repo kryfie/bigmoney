@@ -69,7 +69,7 @@
     const available=!late&&f.ready;
     const status=available?label(s):enabled?'BRAK PEŁNYCH DANYCH':'WSTRZYMANO';
     const color=!available?'wait':s.phase==='WATCH'?'watch':s.phase==='M1 BREAK'?'break':s.phase==='CONFIRMED'?s.side.toLowerCase():'wait';
-    const head=e('div','id-asset-head'),left=e('div');left.append(e('span','small',a+' · PERPETUAL'),e('div','id-price',quote(f.price,a)),e('span','tiny muted',(f.priceSource||'Binance spot')+' · zamknięcie M1 '+clock(f.priceAt)+(late?' · NIEAKTUALNE':'')));head.append(left,e('span','id-status '+color,status));card.append(head);
+    const head=e('div','id-asset-head'),left=e('div');left.append(e('span','small',a+' · PERPETUAL'),e('div','id-price',quote(f.price,a)),e('span','tiny muted',(f.priceSource||'Binance spot')+' · zamknięcie M1 '+clock(f.priceAt)+(late?' · OSTATNI ZAPIS / NIEAKTUALNE':'')));head.append(left,e('span','id-status '+color,status));card.append(head);
     const steps=e('div','id-steps'),phase=['WATCH','M1 BREAK','CONFIRMED'].indexOf(s.phase);
     [['01 · M15 / M5','WATCH','Budowa hipotezy'],['02 · M1','BREAK','Pierwsze wybicie'],['03 · M5 + M1','CONFIRMED','Retest i flow']].forEach((v,i)=>{
       const cell=e('div','id-step'+(available&&i===phase?' active':available&&i<phase?' done':''));
@@ -77,7 +77,7 @@
     });card.append(steps);
     const next=e('div','id-next'),short=s.side==='SHORT',dir=short?'poniżej':'powyżej',v=number(s.level),threshold=s.level*(1+(short?-1:1)*.0002),op=number(s.opposite);
     let explanation='Czekamy na zgodność pozycjonowania, wzrostu OI i przepływu spot.',detail='Nie ma aktywnego scenariusza; obserwujemy lokalne granice.';
-    if(!available){explanation='Nie potwierdzamy sygnałów na brakujących lub starych danych.';detail='Ostatni zapis pozostaje w historii. Sprawdź status źródeł i monitoringu.';}
+    if(!available){explanation='Nie potwierdzamy sygnałów na brakujących lub starych danych.';detail=Object.values(f.sources||{}).some(d=>d.status==='limited')?'OKX/Gate ogranicza zapytania (429). Ostatnia znana cena i wykres pozostają widoczne jako nieaktualne. Ponowna próba zgodnie z limitem.':'Ostatni zapis pozostaje widoczny, jeśli został pobrany. Sprawdź status źródeł i monitoringu.';}
     else if(s.phase==='WATCH'){explanation='Czekamy na zamknięcie M1 '+dir+' '+number(threshold)+' USDT.';detail='Poziom hipotezy '+v+' USDT; przeciwna granica '+op+' USDT. To jeszcze nie jest potwierdzenie.';}
     else if(s.phase==='M1 BREAK'){
       explanation=!s.m5At?'Czekamy na zamknięcie M5 '+dir+' '+number(threshold)+' USDT.':!s.retestAt?'Czekamy na nieudany retest M1 poziomu '+v+' USDT po M5.':'Czekamy na zgodną presję z zamkniętej M5 spot po reteście i utrzymanie wybicia.';
@@ -96,8 +96,8 @@
     for(const side of ['SHORT','LONG'])watch.append(e('p','small',side+' WATCH'),checkList(f.watchChecks?.[side]));card.append(watch);
     const source=e('details','fold id-sources');source.append(e('summary','','Źródła, czasy i opóźnienia'));
     for(const [k,d] of Object.entries(f.sources||{})){
-      const max=d.maxAgeMs??(k==='gate'?240000:k.startsWith('okx')?600000:125000),ok=d.status==='ok'&&finite(d.at)&&now()-d.at<=max&&!lastError;
-      const p=e('p','tiny muted');p.append(e('b',ok?'positive':'negative',ok?'✓ ':'○ '),document.createTextNode(d.name+' · '+(d.endpoint||'')+' · '+clock(d.at)+(ok?'':(' · '+(d.error||(lastError?'brak bieżącego połączenia':'dane opóźnione'))))));source.append(p);
+      const max=d.maxAgeMs??(k==='gate'?240000:k.startsWith('okx')?600000:125000),ok=['ok','cached'].includes(d.status)&&finite(d.at)&&now()-d.at<=max&&!lastError;
+      const p=e('p','tiny muted');p.append(e('b',ok?'positive':'negative',ok?'✓ ':'○ '),document.createTextNode(d.name+' · '+(d.endpoint||'')+' · '+clock(d.at)+(ok?(d.status==='cached'?' · ostatni pełny przedział':''):(' · '+(d.error||(lastError?'brak bieżącego połączenia':'dane opóźnione'))+(finite(d.retryAt)?' · ponowna próba po '+clock(d.retryAt):'')))));source.append(p);
     }
     source.append(e('p','tiny muted','Odczyt silnika '+clock(f.at)+' · czas Warszawa. Konta nie są wielkością pozycji. Likwidacje tylko Gate.'));card.append(source);
     return card;
@@ -123,7 +123,7 @@
     if(!data)return;
     const enabled=data.enabled,complete=enabled&&!lastError&&['BTC','ETH'].every(a=>data.assets?.[a]?.ready&&now()-data.assets[a].at<150000&&now()-data.assets[a].priceAt<150000);
     const running=enabled&&data.lastRun&&now()-data.lastRun.at<150000;
-    const health=$('#idHealth');health.className='id-health '+(complete?'ok':enabled?'late':'');health.querySelector('span').textContent=complete?'Świeże dane':!enabled?'Monitoring wyłączony':running?'Dane częściowe':'Oczekiwanie / brak odczytu';
+    const health=$('#idHealth');health.className='id-health '+(complete?'ok':enabled?'late':'');health.querySelector('span').textContent=complete?'Świeże dane':!enabled?'Monitoring wyłączony':running?'Dane częściowe ('+['BTC','ETH'].filter(a=>data.assets?.[a]?.ready&&now()-data.assets[a].at<150000&&now()-data.assets[a].priceAt<150000).length+'/2)':'Oczekiwanie / brak odczytu';
     $('#idNavDot').className='id-nav-dot '+(complete?'ok':enabled?'late':'');
     $('#idStart').disabled=busy;$('#idStart').textContent=enabled?'Wstrzymaj monitoring':'Włącz monitoring';
     $('#idRunTitle').textContent=enabled?'Monitoring włączony · 24/7':'Monitoring wyłączony';

@@ -115,6 +115,42 @@ test('collector exclusively OKX swap price + OKX flow, optional futures, Gate fa
   assert.equal(mismatch.ready,true);assert.equal(mismatch.futuresBuy,null);
   await assert.rejects(collectIntraday('DOGE',{request:fetcher}));
 });
+test('5m cache reuse, source isolation, and no price rollback from upstream caches',async()=>{
+  const cache={},limits={},urls=[];
+  const request=t=>async url=>{urls.push(url);return fakeRequest(t)(url);};
+  const first=await collectIntraday('BTC',{now:T+1,request:request(T),cache,limits});
+  assert.equal(first.ready,true);assert.equal(urls.length,6);
+  urls.length=0;
+  const next=await collectIntraday('BTC',{now:T+MIN+1,request:request(T+MIN),cache,limits});
+  assert.equal(next.ready,true);assert.equal(urls.length,2);
+  assert.equal(next.sources.spotFlow.status,'cached');assert.equal(next.spotFlowAt,T);
+  assert.equal(next.priceAt,T+MIN);
+  const old=await collectIntraday('BTC',{now:T+2*MIN+1,request:request(T),cache,limits});
+  assert.equal(old.priceAt,T+MIN);assert.equal(old.chart.length,90);
+});
+test('429 preserves last chart, respects Retry-After across assets, no stale signal',async()=>{
+  const cache={},ethCache={},limits={};
+  await collectIntraday('BTC',{now:T+1,request:fakeRequest(T),cache,limits});
+  await collectIntraday('ETH',{now:T+1,request:fakeRequest(T),cache:ethCache,limits});
+  const t=T+MIN+1,fail=async url=>url.includes('/market/candles')?new Response('',{status:429,headers:{'Retry-After':'120'}}):fakeRequest(T+MIN)(url);
+  const blocked=await collectIntraday('BTC',{now:t,request:fail,cache,limits});
+  assert.equal(blocked.ready,false);assert.equal(blocked.spotFresh,false);
+  assert.equal(blocked.price,100);assert.equal(blocked.priceAt,T);assert.equal(blocked.chart.length,90);
+  assert.equal(blocked.spotBuy,.4);assert.equal(blocked.sources.priceCandles.retryAt,t+120000);
+  assert.equal(advance('BTC',null,blocked).events.length,0);
+  let candlesCalls=0;
+  const request=async url=>{if(url.includes('/market/candles'))candlesCalls++;return fakeRequest(T+2*MIN)(url);};
+  const other=await collectIntraday('ETH',{now:t+MIN,request,cache:ethCache,limits});
+  assert.equal(candlesCalls,0);assert.equal(other.sources.priceCandles.status,'limited');assert.equal(other.priceAt,T);
+  const recovered=await collectIntraday('ETH',{now:t+2*MIN,request:fakeRequest(T+3*MIN),cache:ethCache,limits});
+  assert.equal(recovered.ready,true);assert.equal(recovered.priceAt,T+3*MIN);
+  assert.equal(Object.keys(limits).length,0);
+});
+test('independent source data remains visible even when price unavailable',async()=>{
+  const frame=await collectIntraday('ETH',{now:T+1,request:async url=>url.includes('/market/candles')?Response.json({code:'50011'}):fakeRequest(T)(url)});
+  assert.equal(frame.price,null);assert.equal(frame.ready,false);assert.equal(frame.spotBuy,.4);assert.equal(frame.futuresBuy,.55);
+  assert.equal(frame.sources.priceCandles.status,'limited');assert.equal(frame.sources.spotFlow.status,'ok');
+});
 test('old Binance episodes and audit cannot be compared against OKX swap',()=>{
   const old=advance('BTC',null,f(T));
   const result=advance('BTC',old.state,f(T+MIN,100,{priceSource:'OKX BTC-USDT-SWAP'}));
@@ -151,7 +187,7 @@ test('DO alarms start, persist, export, pause; independent of D1',async()=>{
     await post('/start');assert.ok(await st.getAlarm());
     globalThis.fetch=fakeRequest(Math.floor(Date.now()/MIN)*MIN);
     await monitor.alarm();const after=await (await get('/status')).json();
-    assert.equal(after.enabled,true);assert.ok(after.lastRun);assert.ok(after.assets.BTC);assert.ok(after.assets.ETH);
+    assert.equal(after.enabled,true);assert.ok(after.lastRun);assert.ok(after.assets.BTC);assert.ok(after.assets.ETH);assert.ok(monitor.get('sourceCache:BTC').priceCandles.rows.length);assert.ok(monitor.get('sourceCache:ETH').priceCandles.rows.length);
     const exp=await (await get('/export')).json();assert.equal(exp.timeline.length,2);
     const reloaded=new IntradayMonitor({storage:st},{});assert.equal((await (await reloaded.fetch(new Request('https://internal/status'))).json()).enabled,true);
     await post('/pause');assert.equal(await st.getAlarm(),null);await post('/watchdog');assert.equal(await st.getAlarm(),null);

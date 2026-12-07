@@ -62,18 +62,35 @@ export class IntradayMonitor {
     await this.ctx.storage.setAlarm(nextMinute(now));
     if(this.running)return;
     this.running=true;
-    const result={at:now,assets:{}};
+    const result={at:now,assets:{}},limits=this.get('sourceLimits',{}); // persist cooldown across eviction
+    // Alternate first asset so an IP-based cooldown cannot permanently favor BTC.
+    const order=Math.floor(now/MIN)%2===0?ASSETS:[...ASSETS].reverse();
+    let lastStarted=null;
     try{
-      for(const asset of ASSETS){
+      for(const asset of order){
         if(!this.get('enabled',false))break;
         try{
-          const frame=await collectIntraday(asset,{now:Date.now(),getNow:Date.now});
+          if(lastStarted!==null){
+            const delay=2200-(Date.now()-lastStarted);
+            if(delay>0)await new Promise(r=>setTimeout(r,delay));
+          }
           if(!this.get('enabled',false))break;
-          const previous=this.asset(asset)?.state;
+          lastStarted=Date.now();
+          const cache=this.get('sourceCache:'+asset,{});
+          const frame=await collectIntraday(asset,{now:lastStarted,getNow:Date.now,cache,limits});
+          if(!this.get('enabled',false))break;
+          const previousData=this.asset(asset),previous=previousData?.state;
           const {state,events}=advance(asset,previous,frame);
           const data=displayFrame(frame,state);
+          // First upgrade or an empty source cache: keep the previously displayed real chart only.
+          // It is explicitly stale and never enters the engine or audit.
+          if(data.price===null&&previousData?.priceSource===data.priceSource&&previousData.price!==null){
+            for(const k of ['price','priceAt','chart','levels','m15Range','m15Move'])data[k]=previousData[k];
+            data.ready=false;data.spotFresh=false;
+          }
           // Atomic storage: state changes, events and audit cannot disagree after eviction.
           this.ctx.storage.transactionSync(()=>{
+            this.put('sourceCache:'+asset,cache);this.put('sourceLimits',limits);
             for(const e of events)this.event(e);
             const pending=this.sql.exec('SELECT payload FROM events WHERE asset=? AND pending=1',asset).toArray();
             for(const row of pending){

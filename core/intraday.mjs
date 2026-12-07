@@ -106,7 +106,7 @@ export function marketFrame({spot=[],priceCandles=spot,futures=[],spotFlow=null,
   // Levels are the previous 30 completed minutes (exclude most recent complete M5).
   const levels=range(m5.slice(0,-1),6,5);
   // Separate contract price from spot flow. Compare only the same closed 5m bucket.
-  const sp=spotFlow===null?null:last(spotFlow.filter(x=>c&&x.t<=c.t));
+  const sp=spotFlow===null?null:last(spotFlow.filter(x=>x.t<=now));
   const sfFresh=!!sp&&now-sp.t<=RULES.maxFlowAgeMs;
   const fp=futuresFlow===null?null:futuresFlow.find(x=>sfFresh&&x.t===sp.t);
   const spotBuy=spotFlow===null?flow(recent):sfFresh?sp.share:null;
@@ -124,7 +124,7 @@ export function marketFrame({spot=[],priceCandles=spot,futures=[],spotFlow=null,
     m5:five??null,m15:fifteen??null, m15Range:m15range,
     m15Move:fifteen?change(fifteen.o,fifteen.c):null,levels,
     spotBuy,priorBuy,futuresBuy,okx,gate:gt,primary,other,
-    ready:!!(spotFresh&&levels&&recent.length===5&&valid(spotBuy)&&primary&&five&&fifteen&&now-five.t<=7*MIN&&now-fifteen.t<=17*MIN),
+    ready:!!(spotFresh&&levels&&recent.length===5&&valid(spotBuy)&&(spotFlow===null||sp?.t<=c.t)&&primary&&five&&fifteen&&now-five.t<=7*MIN&&now-fifteen.t<=17*MIN),
     sources,chart:priceCandles.slice(-90).map(x=>({t:x.t,c:x.c})),candles:priceCandles};
 }
 export function watchChecks(frame,side){
