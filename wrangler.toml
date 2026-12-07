@@ -11,3 +11,7 @@ binding = "DB"
 database_name = "big-money-btc"
 database_id = "3b410a7c-1cd4-4ce1-9618-064c161c14c4"
 migrations_dir = "migrations"
+
+# Independent GitHub Actions backup (requires GITHUB_ACTIONS_TOKEN secret).
+[triggers]
+crons = ["7,17,27,37,47,57 * * * *"]
