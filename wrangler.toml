@@ -20,3 +20,12 @@ crons = ["7,17,27,37,47,57 * * * *"]
 enabled = true
 invocation_logs = true
 persist = true
+
+# Intraday data and signals live in an independent SQLite-backed Durable Object.
+[[durable_objects.bindings]]
+name = "INTRADAY"
+class_name = "IntradayMonitor"
+
+[[migrations]]
+tag = "intraday-v1"
+new_sqlite_classes = ["IntradayMonitor"]

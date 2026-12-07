@@ -9,6 +9,8 @@ import {validHistoryModel,historyComparison} from '../core/history.mjs';
 import {dueSlots,alertCandidates,compareRows,summarizeWeek,localParts} from '../core/report.mjs';
 import {buildCombinedReport} from '../core/brief.mjs';
 import {checkSchedules} from './scheduler.mjs';
+import {intradayRequest,intradayWatchdog} from './intraday.mjs';
+export {IntradayMonitor} from './intraday.mjs';
 const HEADER={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"};
 const response=(body,status=200,extra={})=>new Response(body,{status,headers:{...HEADER,...extra}});
 const json=(data,status=200,extra={})=>response(JSON.stringify(data),status,{'Content-Type':'application/json; charset=utf-8',...extra});
@@ -125,7 +127,7 @@ async function exportCombined(req,env){
   return json(data,200,{'Content-Disposition':'attachment; filename="big-money-raport-'+w.to.slice(0,19).replace(/:/g,'-')+'.json"'});
 }
 export default {
-  async scheduled(_controller,env,ctx){ctx.waitUntil(checkSchedules(env));},
+  async scheduled(_controller,env,ctx){ctx.waitUntil(checkSchedules(env));ctx.waitUntil(intradayWatchdog(env).catch(e=>console.error('Intraday watchdog',String(e?.message||e))));},
   async fetch(req,env){
     try{
       const path=new URL(req.url).pathname;
@@ -141,6 +143,15 @@ export default {
       if(!authenticated)return path.startsWith('/api/')?json({error:'unauthorized'},401):loginPage();
       if(path==='/auth/logout'&&req.method==='POST')return sameOrigin(req)?redirect('/',clearCookie):json({error:'forbidden'},403);
       if(path==='/api/evaluate'&&req.method==='POST')return await evaluateIdea(req,env);
+      if(path.startsWith('/api/intraday/')){
+        const action=path.slice('/api/intraday'.length);
+        const allowed={'/status':'GET','/export':'GET','/start':'POST','/pause':'POST'};
+        if(!Object.hasOwn(allowed,action))return json({error:'not found'},404);
+        if(req.method!==allowed[action])return json({error:'method not allowed'},405);
+        if(req.method==='POST'&&!sameOrigin(req))return json({error:'forbidden'},403);
+        const r=await intradayRequest(env,action,req.method);
+        return response(r.body,r.status,{'Content-Type':'application/json; charset=utf-8',...(action==='/export'&&r.ok?{'Content-Disposition':'attachment; filename="big-money-intraday.json"'}:{})});
+      }
       if(path==='/api/dashboard'&&req.method==='GET')return json(await dashboard(env));
       if(path==='/api/export'&&req.method==='GET')return await exportCombined(req,env);
       if(path.startsWith('/api/')||path.startsWith('/auth/'))return json({error:'not found'},404);
