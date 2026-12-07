@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0b0e13">
 <title>Big Money BTC · Terminal</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><link rel="stylesheet" href="/intraday.css"><script src="/intraday.js" defer></script>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><link rel="stylesheet" href="/intraday.css"><script src="/intraday.js?v=1.9.1" defer></script>
 </head>
 <body>
 <header class="topbar"><div class="brand"><div class="mark">₿</div><div><strong>BIG MONEY</strong><small>BTC / TERMINAL 01</small></div></div><div class="top-right"><span class="live" id="health"><i></i> Łączenie</span><button class="ghost" id="refresh" title="Odśwież zapisane dane">↻ <span>Odśwież</span></button><form action="/auth/logout" method="post"><button class="ghost" type="submit">Wyloguj</button></form></div></header>
@@ -38,19 +38,19 @@
 </details>
 </section>
 <section id="intraday" class="tab hidden">
-<div class="id-intro"><div><p class="eyebrow">BIG MONEY · INTRADAY INTELLIGENCE</p><h2>Pułapki na krótkich interwałach<span class="neutral">.</span></h2><p class="muted">M15 — kontekst · M5 — potwierdzenie · M1 — wczesne ostrzeżenie</p></div><div class="id-health" id="idHealth"><i></i><span>Oczekiwanie na połączenie</span></div></div>
+<div class="id-intro"><div><p class="eyebrow">BIG MONEY · INTRADAY INTELLIGENCE</p><h2>Pułapki na krótkich interwałach<span class="neutral">.</span></h2><p class="muted">OKX USDT-SWAP · M15 — kontekst · M5 — potwierdzenie · M1 — wczesne ostrzeżenie</p></div><div class="id-health" id="idHealth"><i></i><span>Oczekiwanie na połączenie</span></div></div>
 <div class="card id-toolbar"><div><strong id="idRunTitle">Monitoring Intraday</strong><p class="tiny muted" id="idRunInfo">Odczyt co minutę w Cloudflare, niezależnie od głównego panelu i otwartej karty.</p></div><div class="id-actions"><button class="primary" id="idStart" disabled>Włącz monitoring</button><button class="ghost" id="idAlerts">Włącz powiadomienia</button><button class="ghost" id="idRefresh">↻ Odśwież</button></div></div>
 <p class="tiny muted id-note" id="idNotifyInfo">Alerty zapisują się 24/7 po włączeniu monitoringu. Powiadomienia przeglądarkowe wymagają otwartej karty i zgody; zamknięta przeglądarka nie odbierze powiadomień.</p>
 <div id="idMessage" class="banner hidden" role="status"></div><div id="idLatestAlert" class="banner hidden" role="status"></div>
 <div class="id-pair" id="idPair"><article class="card"><div class="empty">BTC — czekamy na pierwszy odczyt</div></article><article class="card"><div class="empty">ETH — czekamy na pierwszy odczyt</div></article></div>
 <div class="section-head"><div><p class="eyebrow">DZIENNIK ZDARZEŃ · 7 DNI</p><h2>Alerty i audyt hipotez</h2></div><a id="idExport" class="secondary" href="/api/intraday/export">↓ Raport Intraday JSON</a></div>
-<article class="card"><p class="tiny muted">Każdy etap jest oceniany osobno względem zamknięcia ceny spot po 5/15/30/60 min. Wynik zgodności kierunku po modelowym koszcie 0,10% (nie zrealizowane transakcje, bez finansowania i dźwigni). Braki nie są zerami.</p><div class="id-stat-grid" id="idAuditSummary"></div><div id="idAudit" class="table-wrap"><div class="empty">Brak zdarzeń.</div></div></article>
+<article class="card"><p class="tiny muted">Każdy etap jest oceniany osobno względem zamknięcia ceny tego samego instrumentu (OKX perpetual lub historycznie Binance spot) po 5/15/30/60 min. Wynik zgodności kierunku po modelowym koszcie 0,10% (nie zrealizowane transakcje, bez finansowania i dźwigni). Braki nie są zerami.</p><div class="id-stat-grid" id="idAuditSummary"></div><div id="idAudit" class="table-wrap"><div class="empty">Brak zdarzeń.</div></div></article>
 <details class="fold id-method"><summary>Jawne reguły i ograniczenia Intraday</summary><div class="card">
 <p><strong>WATCH</strong> — ≥ 60% kont po jednej stronie na OKX (Gate jako jawny fallback), wzrost liczby otwartych kontraktów ≥ 0,25% / 15 min i przeciwna presja spot (kupujący ≤ 48% dla SHORT, ≥ 52% dla LONG) oraz rozbieżność spot/futures lub zmiana udziału spot o ≥ 3 pp względem poprzednich 5 min. Druga giełda nie może wskazywać przeciwnej skrajnej przewagi.</p>
 <p><strong>M1 BREAK</strong> — pierwsze zamknięcie minuty o > 0,02% poza zamrożonym poziomem; to ostrzeżenie, a nie potwierdzenie.</p>
-<p><strong>CONFIRMED</strong> — zamknięcie M5 poza poziomem, potem nieudany retest na osobnej zamkniętej M1 (strefa ±0,08%), zgodna presja spot. LONG analogicznie. Nie znamy zamiarów dużych uczestników.</p>
-<p><strong>Unieważnienie</strong> — 2 kolejne zamknięcia po odzyskaniu poziomu poza strefą retestu, wyjście poza przeciwną granicę luka w cenach M1 albo utrata pełnych danych. WATCH ważny 60 min, M1 BREAK 30 min, CONFIRMED 60 min. Po zamknięciu epizodu 5 min przerwy.</p>
-<p>Poziomy z 6 wcześniejszych kompletów M5 (bez najnowszej pełnej M5); M15 to osobny kontekst, nie samodzielny sygnał. Źródła mają różne opóźnienia, nie są agregatem całego rynku. Gdy nie ma danych, system nie wymyśla sygnału. To test hipotez, bez zawierania transakcji.</p>
+<p><strong>CONFIRMED</strong> — zamknięcie M5 poza poziomem, potem nieudany retest na osobnej zamkniętej M1 (strefa ±0,08%), zgodna presja spot z pełnego 5-minutowego przedziału zamykającego się nie wcześniej niż retest. LONG analogicznie. Nie znamy zamiarów dużych uczestników.</p>
+<p><strong>Unieważnienie</strong> — 2 kolejne zamknięcia po odzyskaniu poziomu poza strefą retestu, wyjście poza przeciwną granicę, luka w cenach M1 albo utrata pełnych danych. WATCH ważny 60 min, M1 BREAK 30 min, CONFIRMED 60 min. Po zamknięciu epizodu 5 min przerwy.</p>
+<p>Cena, wykres i poziomy z OKX BTC/ETH-USDT-SWAP (zamknięcia M1, nie mark price). Flow spot OKX obejmuje wszystkie pary danego aktywa; flow kontraktu jest porównywany w tym samym zamkniętym przedziale 5m. Binance nie jest wywoływany w Intraday. Poziomy z 6 wcześniejszych kompletów M5 (bez najnowszej pełnej M5); M15 to osobny kontekst, nie samodzielny sygnał. Źródła mają różne opóźnienia, nie są agregatem całego rynku. Gdy nie ma danych, system nie wymyśla sygnału. To test hipotez, bez zawierania transakcji.</p>
 </div></details>
 </section>
 <section id="evaluate" class="tab hidden">
@@ -74,6 +74,6 @@
 <section id="reports" class="tab hidden"><div class="section-head"><div><p class="eyebrow">JOURNAL</p><h2>Historia raportów</h2></div><span class="tag">07:00 / 15:30* / 21:00</span></div><p class="muted">* Popołudniowy w dni robocze. Raport powstaje przy pierwszym wykonaniu w oknie czasowym; Actions może się opóźniać.</p><div id="reportList"></div></section>
 <section id="agents" class="tab hidden"><div class="section-head"><div><p class="eyebrow">SYSTEM STATUS</p><h2>Agenci i jakość danych</h2></div><span class="tag">Odczyt co 30 minut</span></div><div class="agent-grid" id="agentCards"></div><article class="card"><h2>Diagnostyka ostatniego uruchomienia</h2><p class="muted">Opcjonalne źródła nie są błędami. Dane niedostępne nie są zerami.</p><div class="table-wrap" id="diagnostics"></div></article></section>
 
-<footer>BIG MONEY BTC · v1.9.0 · prywatny wywiad rynkowy. Brak gwarancji wyników. Dane nie są kompletne ani ciągłe.</footer>
+<footer>BIG MONEY BTC · v1.9.1 · prywatny wywiad rynkowy. Brak gwarancji wyników. Dane nie są kompletne ani ciągłe.</footer>
 </main>
 </body></html>

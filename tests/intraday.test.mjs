@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {MIN,RULES,aggregate,parseCandles,parseGate,parseOKX,marketFrame,advance,updateAudit,watchChecks} from '../core/intraday.mjs';
+import {MIN,RULES,aggregate,parseCandles,parseOKXCandles,parseOKXFlow,parseGate,parseOKX,marketFrame,advance,updateAudit,watchChecks} from '../core/intraday.mjs';
 import {collectIntraday} from '../worker/intraday-source.mjs';
 import {IntradayMonitor} from '../worker/intraday.mjs';
 import worker from '../worker/index.mjs';
@@ -70,27 +70,67 @@ test('audit exact target candle, directional net costs, missing not zero',()=>{
   assert.equal(r.audit[15].status,'pending');
   assert.equal(updateAudit(r,[{t:T+16*MIN,c:97}],T+151*MIN).audit[15].status,'missing');
 });
+const okxCandles=(t)=>({code:'0',data:candles(t).map(r=>[r[0],r[1],r[2],r[3],r[4],'1','1',r[7],'1'].map(String)).reverse()});
+const flowRows=(t,buy=40)=>({code:'0',data:Array.from({length:12},(_,i)=>[String(t-(12-i)*5*MIN),String(100-buy),String(buy)]).reverse()});
+test('OKX candles: confirm flag, aligned close, no inferred taker volume',()=>{
+  const raw=okxCandles(T);
+  raw.data.unshift([String(T), '100','101','99','100','1','1','100','0']);
+  raw.data.push([String(T+MIN),'100','101','99','100','1','1','100','1']);
+  const rows=parseOKXCandles(raw,T+1);
+  assert.equal(rows.length,90);assert.equal(rows.at(-1).t,T);
+  assert.equal(rows.at(-1).b,null);assert.equal(aggregate(rows,5).at(-1).b,null);
+  assert.equal(parseOKXFlow({code:'0',data:[[String(T),'60','40'],[String(T-5*MIN),'0','0']]},T+1).at(-1).share,null);
+  assert.equal(parseOKXFlow(flowRows(T),T+1).at(-1).share,.4);
+});
 function fakeRequest(t=T){
   return async url=>{
     url=String(url);
-    if(url.includes('data-api.binance.vision'))return Response.json(candles(t,90));
-    if(url.includes('fapi.binance'))return Response.json(candles(t,90,100,55));
+    const bucket=Math.floor(t/(5*MIN))*5*MIN;
+    if(url.includes('/market/candles')&&url.includes('-USDT-SWAP'))return Response.json(okxCandles(t));
+    if(url.includes('taker-volume-contract'))return Response.json(flowRows(bucket,55));
+    if(url.includes('taker-volume?'))return Response.json(flowRows(bucket));
     if(url.includes('contract_stats'))return Response.json(gate(t));
-    if(url.includes('open-interest-history'))return Response.json(okx(t));
-    if(url.includes('long-short-account'))return Response.json(okx(t,true));
+    if(url.includes('open-interest-history'))return Response.json(okx(bucket));
+    if(url.includes('long-short-account'))return Response.json(okx(bucket,true));
     throw Error('unexpected URL '+url);
   };
 }
-test('collector uses allowlisted public sources and fallback without fake values',async()=>{
-  const fetcher=fakeRequest();
-  const a=await collectIntraday('BTC',{now:T+1,request:fetcher});assert.equal(a.ready,true);
+test('collector exclusively OKX swap price + OKX flow, optional futures, Gate fallback',async()=>{
+  const fetcher=fakeRequest(),urls=[];
+  const a=await collectIntraday('BTC',{now:T+1,request:async url=>{urls.push(url);return fetcher(url);}});
+  assert.equal(a.ready,true);assert.equal(a.priceSource,'OKX BTC-USDT-SWAP');assert.equal(a.price,100);
+  assert.equal(a.spotBuy,.4);assert.equal(a.futuresBuy,.55);assert.equal(a.spotFlowAt,T);
+  assert.equal(a.candles.at(-1).b,null);assert.equal(urls.length,6);assert.ok(urls.every(x=>!x.includes('binance')));
   const b=await collectIntraday('ETH',{now:T+1,request:async url=>{
-    if(url.includes('fapi.binance')||url.includes('www.okx'))return new Response('',{status:403});
+    if(url.includes('taker-volume-contract')||url.includes('rubik/stat/contracts/'))return new Response('',{status:403});
     return fetcher(url);
   }});
   assert.equal(b.ready,true);assert.equal(b.primary.name,'Gate');assert.equal(b.futuresBuy,null);
-  assert.equal(b.sources.futures.status,'error');
+  assert.equal(b.sources.futuresFlow.status,'error');assert.equal(b.sources.priceCandles.status,'ok');
+  const missing=await collectIntraday('BTC',{now:T+1,request:async url=>url.includes('taker-volume?')?new Response('',{status:403}):fetcher(url)});
+  assert.equal(missing.ready,false);assert.equal(missing.spotBuy,null);assert.equal(missing.price,100);assert.equal(missing.sources.priceCandles.status,'ok');
+  const stale=await collectIntraday('BTC',{now:T+1,request:async url=>url.includes('taker-volume?')?Response.json(flowRows(T-10*MIN)):fetcher(url)});
+  assert.equal(stale.ready,false);assert.equal(stale.spotBuy,null);
+  const mismatch=await collectIntraday('BTC',{now:T+1,request:async url=>url.includes('taker-volume-contract')?Response.json(flowRows(T-5*MIN,55)):fetcher(url)});
+  assert.equal(mismatch.ready,true);assert.equal(mismatch.futuresBuy,null);
   await assert.rejects(collectIntraday('DOGE',{request:fetcher}));
+});
+test('old Binance episodes and audit cannot be compared against OKX swap',()=>{
+  const old=advance('BTC',null,f(T));
+  const result=advance('BTC',old.state,f(T+MIN,100,{priceSource:'OKX BTC-USDT-SWAP'}));
+  assert.equal(result.state.phase,'WAIT');assert.equal(result.events[0].stage,'INVALIDATED');assert.equal(result.events[0].levelSource,'Binance spot');
+  assert.equal(updateAudit(old.events[0],[{t:T+5*MIN,c:99}],T+5*MIN,'OKX BTC-USDT-SWAP').audit[5].status,'pending');
+  const ev={...old.events[0],priceSource:'OKX BTC-USDT-SWAP'};
+  assert.equal(updateAudit(ev,[{t:T+5*MIN,c:99}],T+5*MIN,'OKX BTC-USDT-SWAP').audit[5].status,'done');
+});
+test('OKX confirmation waits for completed spot interval ending after retest',()=>{
+  const extra={priceSource:'OKX BTC-USDT-SWAP',flowWindow:'closed-5m'};
+  const s={phase:'M1 BREAK',side:'SHORT',priceSource:extra.priceSource,id:String(T),level:99,opposite:101,venue:'OKX',phaseAt:T,breakAt:T+MIN,m5At:T+5*MIN,retestAt:null,lastBar:T+5*MIN};
+  const r=advance('BTC',s,f(T+6*MIN,98.95,{...extra,spotFlowAt:T+5*MIN,spotBuy:.4,latest:{t:T+6*MIN,c:98.95,h:99,l:98.9}}));
+  assert.equal(r.state.phase,'M1 BREAK');assert.equal(r.state.retestAt,T+6*MIN);
+  let state=r.state;
+  for(let i=7;i<=10;i++)state=advance('BTC',state,f(T+i*MIN,98.9,{...extra,spotFlowAt:i===10?T+10*MIN:T+5*MIN,spotBuy:.4})).state;
+  assert.equal(state.phase,'CONFIRMED');
 });
 function storage(){
   const db=new DatabaseSync(':memory:');let alarm=null;
@@ -109,7 +149,7 @@ test('DO alarms start, persist, export, pause; independent of D1',async()=>{
     const before=await (await get('/status')).json();assert.equal(before.enabled,false);assert.equal(before.assets.BTC,null);
     await post('/watchdog');assert.equal(await st.getAlarm(),null);
     await post('/start');assert.ok(await st.getAlarm());
-    globalThis.fetch=fakeRequest(Math.floor(Date.now()/(5*MIN))*5*MIN);
+    globalThis.fetch=fakeRequest(Math.floor(Date.now()/MIN)*MIN);
     await monitor.alarm();const after=await (await get('/status')).json();
     assert.equal(after.enabled,true);assert.ok(after.lastRun);assert.ok(after.assets.BTC);assert.ok(after.assets.ETH);
     const exp=await (await get('/export')).json();assert.equal(exp.timeline.length,2);

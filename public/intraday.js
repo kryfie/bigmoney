@@ -69,7 +69,7 @@
     const available=!late&&f.ready;
     const status=available?label(s):enabled?'BRAK PEŁNYCH DANYCH':'WSTRZYMANO';
     const color=!available?'wait':s.phase==='WATCH'?'watch':s.phase==='M1 BREAK'?'break':s.phase==='CONFIRMED'?s.side.toLowerCase():'wait';
-    const head=e('div','id-asset-head'),left=e('div');left.append(e('span','small',a+' · SPOT / PERPETUAL'),e('div','id-price',quote(f.price,a)),e('span','tiny muted','Binance spot · zamknięcie M1 '+clock(f.priceAt)+(late?' · NIEAKTUALNE':'')));head.append(left,e('span','id-status '+color,status));card.append(head);
+    const head=e('div','id-asset-head'),left=e('div');left.append(e('span','small',a+' · PERPETUAL'),e('div','id-price',quote(f.price,a)),e('span','tiny muted',(f.priceSource||'Binance spot')+' · zamknięcie M1 '+clock(f.priceAt)+(late?' · NIEAKTUALNE':'')));head.append(left,e('span','id-status '+color,status));card.append(head);
     const steps=e('div','id-steps'),phase=['WATCH','M1 BREAK','CONFIRMED'].indexOf(s.phase);
     [['01 · M15 / M5','WATCH','Budowa hipotezy'],['02 · M1','BREAK','Pierwsze wybicie'],['03 · M5 + M1','CONFIRMED','Retest i flow']].forEach((v,i)=>{
       const cell=e('div','id-step'+(available&&i===phase?' active':available&&i<phase?' done':''));
@@ -80,7 +80,7 @@
     if(!available){explanation='Nie potwierdzamy sygnałów na brakujących lub starych danych.';detail='Ostatni zapis pozostaje w historii. Sprawdź status źródeł i monitoringu.';}
     else if(s.phase==='WATCH'){explanation='Czekamy na zamknięcie M1 '+dir+' '+number(threshold)+' USDT.';detail='Poziom hipotezy '+v+' USDT; przeciwna granica '+op+' USDT. To jeszcze nie jest potwierdzenie.';}
     else if(s.phase==='M1 BREAK'){
-      explanation=!s.m5At?'Czekamy na zamknięcie M5 '+dir+' '+number(threshold)+' USDT.':!s.retestAt?'Czekamy na nieudany retest M1 poziomu '+v+' USDT po M5.':'Czekamy na zgodną presję spot i utrzymanie wybicia.';
+      explanation=!s.m5At?'Czekamy na zamknięcie M5 '+dir+' '+number(threshold)+' USDT.':!s.retestAt?'Czekamy na nieudany retest M1 poziomu '+v+' USDT po M5.':'Czekamy na zgodną presję z zamkniętej M5 spot po reteście i utrzymanie wybicia.';
       detail='M1 BREAK: '+clock(s.breakAt)+(s.m5At?' · M5: '+clock(s.m5At):'')+(s.retestAt?' · Retest: '+clock(s.retestAt):'')+'.';
     }else if(s.phase==='CONFIRMED'){explanation='Warunki potwierdzenia '+s.side+' zostały spełnione.';detail='Hipoteza może się unieważnić. Obserwacja kierunku, nie polecenie transakcji.';}
     next.append(e('span','small','NA CO CZEKAMY?'),e('strong','',explanation),e('p','',detail));card.append(next);
@@ -89,15 +89,15 @@
     else{levels.append(level('Wsparcie · poprzednie M5',f.levels?.low),level('Opór · poprzednie M5',f.levels?.high));}
     card.append(levels,chart(f,s.phase==='WAIT'?null:s));
     const stats=e('div','id-stat-grid');
-    stats.append(stat('M15 · ostatnia pełna świeca',percent(f.m15Move)),stat('M5 · buy spot (5 min)',share(f.spotBuy)),stat('Futures buy (5 min)',share(f.futuresBuy)),stat('OKX · konta long',share(f.okx?.account)),stat('OKX · OI 15 min',percent(f.okx?.oi15)),stat('Gate · konta long',share(f.gate?.account)),stat('Gate · OI 15 min',percent(f.gate?.oi15)),stat('Gate · likwidacje long / short · 5m',number(f.gate?.longLiq5,0)+' / '+number(f.gate?.shortLiq5,0)+' USDT'));
-    card.append(stats,e('p','tiny muted','M15 zakres ostatnich 4 zamkniętych świec: '+number(f.m15Range?.low)+' — '+number(f.m15Range?.high)+' USDT. Źródło pozycjonowania: '+(f.primary?.name||'brak')+'.'));
+    stats.append(stat('M15 · ostatnia pełna świeca',percent(f.m15Move)),stat((f.spotFlowSource||'Spot')+' · kupujący 5m',share(f.spotBuy)),stat((f.futuresFlowSource||'Futures')+' · kupujący 5m',share(f.futuresBuy)),stat('OKX · konta long',share(f.okx?.account)),stat('OKX · OI 15 min',percent(f.okx?.oi15)),stat('Gate · konta long',share(f.gate?.account)),stat('Gate · OI 15 min',percent(f.gate?.oi15)),stat('Gate · likwidacje long / short · 5m',number(f.gate?.longLiq5,0)+' / '+number(f.gate?.shortLiq5,0)+' USDT'));
+    card.append(stats,e('p','tiny muted','Koniec przedziału przepływu: spot '+clock(f.spotFlowAt)+' · perpetual '+clock(f.futuresFlowAt)+'.'),e('p','tiny muted','M15 zakres ostatnich 4 zamkniętych świec: '+number(f.m15Range?.low)+' — '+number(f.m15Range?.high)+' USDT. Źródło pozycjonowania: '+(f.primary?.name||'brak')+'.'));
     if(available&&s.phase!=='WAIT')card.append(checkList(f.checks));
     const watch=e('details','fold id-sources');watch.append(e('summary','','Warunki WATCH · LONG i SHORT'));
     for(const side of ['SHORT','LONG'])watch.append(e('p','small',side+' WATCH'),checkList(f.watchChecks?.[side]));card.append(watch);
     const source=e('details','fold id-sources');source.append(e('summary','','Źródła, czasy i opóźnienia'));
     for(const [k,d] of Object.entries(f.sources||{})){
-      const max=k==='gate'?240000:k.startsWith('okx')?600000:125000,ok=d.status==='ok'&&finite(d.at)&&now()-d.at<=max&&!late;
-      const p=e('p','tiny muted');p.append(e('b',ok?'positive':'negative',ok?'✓ ':'○ '),document.createTextNode(d.name+' · '+(d.endpoint||'')+' · '+clock(d.at)+(ok?'':(' · '+(d.error||'dane opóźnione')))));source.append(p);
+      const max=d.maxAgeMs??(k==='gate'?240000:k.startsWith('okx')?600000:125000),ok=d.status==='ok'&&finite(d.at)&&now()-d.at<=max&&!lastError;
+      const p=e('p','tiny muted');p.append(e('b',ok?'positive':'negative',ok?'✓ ':'○ '),document.createTextNode(d.name+' · '+(d.endpoint||'')+' · '+clock(d.at)+(ok?'':(' · '+(d.error||(lastError?'brak bieżącego połączenia':'dane opóźnione'))))));source.append(p);
     }
     source.append(e('p','tiny muted','Odczyt silnika '+clock(f.at)+' · czas Warszawa. Konta nie są wielkością pozycji. Likwidacje tylko Gate.'));card.append(source);
     return card;
@@ -105,18 +105,18 @@
   function audit(events){
     const target=$('#idAudit'),summary=$('#idAuditSummary');target.replaceChildren();summary.replaceChildren();
     for(const stage of ['WATCH','M1 BREAK','CONFIRMED']){
-      const subset=events.filter(x=>x.stage===stage);
+      const subset=events.filter(x=>x.stage===stage&&x.priceSource==='OKX '+x.asset+'-USDT-SWAP');
       const scored=subset.filter(x=>x.audit?.[15]?.status==='done');
       const good=scored.filter(x=>x.audit[15].netPct>0).length;
-      summary.append(stat(stage+' · ostatnie 50 zdarzeń',subset.length+' / '+(scored.length?good+' z '+scored.length+' dodatnich po 15m':'brak ocen 15m')));
+      summary.append(stat(stage+' · OKX (ostatnie 50 zdarzeń)',subset.length+' / '+(scored.length?good+' z '+scored.length+' dodatnich po 15m':'brak ocen 15m')));
     }
     if(!events.length){target.append(e('div','empty','Brak wykrytych zdarzeń. Audyt rozpocznie się przy pierwszym sygnale.'));return;}
     const tab=e('table'),h=e('thead'),r=e('tr');
     ['Czas','Rynek','Etap','Poziom','5m','15m','30m','60m','Powód'].forEach(x=>r.append(e('th','',x)));h.append(r);tab.append(h);
     const body=e('tbody');
-    for(const x of events){const row=e('tr');for(const y of [full(x.at),x.asset,x.side+' '+x.stage,number(x.level)])row.append(e('td','',y));
+    for(const x of events){const row=e('tr');for(const y of [full(x.at),x.priceSource||'Binance spot · '+x.asset,x.side+' '+x.stage,number(x.level)])row.append(e('td','',y));
       for(const m of [5,15,30,60]){const v=x.audit?.[m];row.append(e('td','id-audit-status '+(v?.status==='done'?(v.netPct>=0?'positive':'negative'):'unknown'),v?.status==='done'?percent(v.netPct):v?.status==='pending'?'…':v?.status==='missing'?'brak':'—'));}
-      row.append(e('td','id-reason muted',x.reason));body.append(row);}
+      row.append(e('td','id-reason muted',x.reason+(x.levelSource&&x.levelSource!==x.priceSource?' Poziom: '+x.levelSource+'.':'')));body.append(row);}
     tab.append(body);target.append(tab);
   }
   function render(){

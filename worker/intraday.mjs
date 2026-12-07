@@ -77,11 +77,11 @@ export class IntradayMonitor {
             for(const e of events)this.event(e);
             const pending=this.sql.exec('SELECT payload FROM events WHERE asset=? AND pending=1',asset).toArray();
             for(const row of pending){
-              const e=JSON.parse(row.payload),updated=updateAudit(e,frame.candles,frame.at);
+              const e=JSON.parse(row.payload),updated=updateAudit(e,frame.candles,frame.at,frame.priceSource);
               if(updated!==e)this.event(updated);
             }
             this.setAsset(asset,data);
-            const minute={asset,at:frame.at,price:frame.price,priceAt:frame.priceAt,ready:frame.ready,spotBuy:frame.spotBuy,futuresBuy:frame.futuresBuy,okx:frame.okx,gate:frame.gate,levels:frame.levels,phase:state.phase,side:state.side??null,level:state.level??null};
+            const minute={asset,at:frame.at,price:frame.price,priceAt:frame.priceAt,priceSource:frame.priceSource,revision:frame.revision,spotFlowSource:frame.spotFlowSource,futuresFlowSource:frame.futuresFlowSource,spotFlowAt:frame.spotFlowAt,futuresFlowAt:frame.futuresFlowAt,ready:frame.ready,spotBuy:frame.spotBuy,futuresBuy:frame.futuresBuy,okx:frame.okx,gate:frame.gate,levels:frame.levels,phase:state.phase,side:state.side??null,level:state.level??null};
             this.sql.exec('INSERT OR REPLACE INTO minutes(asset,at,payload) VALUES(?,?,?)',asset,Math.floor(frame.at/MIN)*MIN,JSON.stringify(minute));
           });
           result.assets[asset]=frame.ready?'ok':'partial';

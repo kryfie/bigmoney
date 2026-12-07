@@ -1,11 +1,11 @@
-// Intraday v1.0: deterministic, forward-only hypotheses. UTC epoch milliseconds.
+// Intraday v1.1: deterministic, forward-only hypotheses. UTC epoch milliseconds.
 export const MIN=60_000;
 export const ASSETS=['BTC','ETH'];
 export const RULES=Object.freeze({
-  revision:'intraday-1.0', accountShare:0.60, oi15Pct:0.25, spotShare:0.48,
+  revision:'intraday-1.1', accountShare:0.60, oi15Pct:0.25, spotShare:0.48,
   divergence:0.03, breakPct:0.02, retestPct:0.08,
   watchMinutes:60, breakMinutes:30, confirmedMinutes:60, cooldownMinutes:5,
-  maxSpotAgeMs:125_000, maxGateAgeMs:240_000, maxOkxAgeMs:600_000,
+  maxSpotAgeMs:125_000, maxGateAgeMs:240_000, maxOkxAgeMs:600_000, maxFlowAgeMs:480_000,
   auditMinutes:[5,15,30,60], costPct:0.10, retentionDays:7
 });
 const last=a=>a.at(-1);
@@ -25,19 +25,40 @@ export function parseCandles(raw,now){
     return [{t:start+MIN,o,h,l,c,v,b}];
   }));
 }
+// OKX contract candles contain total volume, not taker buy volume.
+export function parseOKXCandles(raw,now){
+  if(raw?.code!=='0'||!Array.isArray(raw.data))return [];
+  return uniqueSorted(raw.data.flatMap(r=>{
+    if(!Array.isArray(r)||r.length<9||r[8]!=='1')return [];
+    const [start,o,h,l,c,,,v]=r.map(n);
+    if(!Number.isSafeInteger(start)||start%MIN||start+MIN>now||![o,h,l,c].every(positive)||h<Math.max(o,c)||l>Math.min(o,c)||!valid(v)||v<0)return [];
+    return [{t:start+MIN,o,h,l,c,v,b:null}];
+  }));
+}
+// Rubik: [time, sell volume, buy volume]. Only completed 5m intervals.
+// Do not fabricate a buy/sell split from OHLCV or zero-volume buckets.
+export function parseOKXFlow(raw,now){
+  if(raw?.code!=='0'||!Array.isArray(raw.data))return [];
+  return uniqueSorted(raw.data.flatMap(r=>{
+    if(!Array.isArray(r)||r.length<3)return [];
+    const [t,s,b]=r.map(n);
+    if(!Number.isSafeInteger(t)||t%(5*MIN)||t+5*MIN>now||!valid(s)||s<0||!valid(b)||b<0)return [];
+    return [{t:t+5*MIN,share:share(b,b+s)}];
+  }));
+}
 export function aggregate(rows,minutes){
   const step=minutes*MIN,buckets=new Map();
   for(const x of rows){const t=Math.ceil(x.t/step)*step;if(!buckets.has(t))buckets.set(t,[]);buckets.get(t).push(x);}
   return [...buckets.entries()].flatMap(([t,a])=>{
     if(a.length!==minutes||a.some((x,i)=>x.t!==t-(minutes-1-i)*MIN))return [];
-    return [{t,o:a[0].o,h:Math.max(...a.map(x=>x.h)),l:Math.min(...a.map(x=>x.l)),c:last(a).c,v:a.reduce((s,x)=>s+x.v,0),b:a.reduce((s,x)=>s+x.b,0)}];
+    return [{t,o:a[0].o,h:Math.max(...a.map(x=>x.h)),l:Math.min(...a.map(x=>x.l)),c:last(a).c,v:a.reduce((s,x)=>s+x.v,0),b:a.every(x=>valid(x.b))?a.reduce((s,x)=>s+x.b,0):null}];
   }).sort((a,b)=>a.t-b.t);
 }
 function contiguousTail(rows,count,end=last(rows)?.t){
   const a=rows.filter(x=>x.t<=end).slice(-count);
   return a.length===count&&a.every((x,i)=>x.t===end-(count-1-i)*MIN)?a:[];
 }
-function flow(rows){return rows.length?share(rows.reduce((s,x)=>s+x.b,0),rows.reduce((s,x)=>s+x.v,0)):null;}
+function flow(rows){return rows.length&&rows.every(x=>valid(x.b)&&valid(x.v))?share(rows.reduce((s,x)=>s+x.b,0),rows.reduce((s,x)=>s+x.v,0)):null;}
 export function parseGate(raw,now){
   if(!Array.isArray(raw))return [];
   return uniqueSorted(raw.flatMap(r=>{
@@ -78,25 +99,33 @@ function range(candles,count,step){
   if(a.length!==count||a.some((c,i)=>i&&c.t-a[i-1].t!==step*MIN))return null;
   return {low:Math.min(...a.map(x=>x.l)),high:Math.max(...a.map(x=>x.h)),at:last(a).t};
 }
-export function marketFrame({spot=[],futures=[],gate=[],okxOI=[],okxAccounts=[],sources={}},now){
-  const c=last(spot),m5=aggregate(spot,5),m15=aggregate(spot,15),five=last(m5),fifteen=last(m15);
-  const recent=c?contiguousTail(spot,5,c.t):[],previous=c?contiguousTail(spot,5,c.t-5*MIN):[];
+export function marketFrame({spot=[],priceCandles=spot,futures=[],spotFlow=null,futuresFlow=null,priceSource='Binance spot',spotFlowSource='Binance spot',futuresFlowSource='Binance USD-M',gate=[],okxOI=[],okxAccounts=[],sources={}},now){
+  const c=last(priceCandles),m5=aggregate(priceCandles,5),m15=aggregate(priceCandles,15),five=last(m5),fifteen=last(m15);
+  const recent=c?contiguousTail(priceCandles,5,c.t):[],previous=c?contiguousTail(priceCandles,5,c.t-5*MIN):[];
   const future=c?contiguousTail(futures,5,c.t):[];
   // Levels are the previous 30 completed minutes (exclude most recent complete M5).
   const levels=range(m5.slice(0,-1),6,5);
-  const spotBuy=flow(recent),priorBuy=flow(previous),futuresBuy=flow(future);
+  // Separate contract price from spot flow. Compare only the same closed 5m bucket.
+  const sp=spotFlow===null?null:last(spotFlow.filter(x=>c&&x.t<=c.t));
+  const sfFresh=!!sp&&now-sp.t<=RULES.maxFlowAgeMs;
+  const fp=futuresFlow===null?null:futuresFlow.find(x=>sfFresh&&x.t===sp.t);
+  const spotBuy=spotFlow===null?flow(recent):sfFresh?sp.share:null;
+  const priorBuy=spotFlow===null?flow(previous):sfFresh?spotFlow.find(x=>x.t===sp.t-5*MIN)?.share??null:null;
+  const futuresBuy=futuresFlow===null?flow(future):fp?.share??null;
+  const spotFlowAt=spotFlow===null?(valid(spotBuy)?c?.t??null:null):sp?.t??null;
+  const futuresFlowAt=futuresFlow===null?(valid(futuresBuy)?c?.t??null:null):fp?.t??null;
   const okx=venueOKX(okxOI,okxAccounts,now),gt=venueGate(gate,now);
   const eligible=x=>x.fresh&&valid(x.account)&&valid(x.oi15);
   const primary=eligible(okx)?{name:'OKX',...okx}:eligible(gt)?{name:'Gate',...gt}:null;
   const other=primary?.name==='OKX'?gt:okx;
   const m15range=range(m15,4,15);
   const spotFresh=!!c&&now-c.t<=RULES.maxSpotAgeMs;
-  return {at:now,price:c?.c??null,priceAt:c?.t??null,spotFresh,latest:c??null,
+  return {at:now,revision:RULES.revision,price:c?.c??null,priceAt:c?.t??null,priceSource,spotFlowSource,futuresFlowSource,spotFlowAt,futuresFlowAt,flowWindow:spotFlow===null?'rolling':'closed-5m',spotFresh,latest:c??null,
     m5:five??null,m15:fifteen??null, m15Range:m15range,
     m15Move:fifteen?change(fifteen.o,fifteen.c):null,levels,
     spotBuy,priorBuy,futuresBuy,okx,gate:gt,primary,other,
     ready:!!(spotFresh&&levels&&recent.length===5&&valid(spotBuy)&&primary&&five&&fifteen&&now-five.t<=7*MIN&&now-fifteen.t<=17*MIN),
-    sources,chart:spot.slice(-90).map(x=>({t:x.t,c:x.c})),candles:spot};
+    sources,chart:priceCandles.slice(-90).map(x=>({t:x.t,c:x.c})),candles:priceCandles};
 }
 export function watchChecks(frame,side){
   const isShort=side==='SHORT',p=frame.primary,a=p?.account,spot=frame.spotBuy,fut=frame.futuresBuy,prior=frame.priorBuy,other=frame.other;
@@ -114,8 +143,8 @@ export function watchChecks(frame,side){
   ];
 }
 function stageEvent(asset,s,stage,frame,reason,from=null){
-  return {id:asset+'-'+s.id+'-'+stage,asset,side:s.side,stage,from,at:frame.at,priceAt:frame.priceAt,price:frame.price,level:s.level,opposite:s.opposite,venue:s.venue,reason,
-    evidence:{m1:frame.latest,m5:frame.m5,m15:frame.m15,spotBuy:frame.spotBuy,futuresBuy:frame.futuresBuy,okx:frame.okx,gate:frame.gate,breakAt:s.breakAt??null,m5At:s.m5At??null,retestAt:s.retestAt??null},audit:['WATCH','M1 BREAK','CONFIRMED'].includes(stage)?Object.fromEntries(RULES.auditMinutes.map(h=>[h,{status:'pending'}])):null};
+  return {id:asset+'-'+s.id+'-'+stage,asset,side:s.side,stage,from,at:frame.at,priceAt:frame.priceAt,price:frame.price,level:s.level,opposite:s.opposite,venue:s.venue,revision:RULES.revision,priceSource:frame.priceSource??'Binance spot',levelSource:s.priceSource??'Binance spot',reason,
+    evidence:{m1:frame.latest,m5:frame.m5,m15:frame.m15,spotBuy:frame.spotBuy,futuresBuy:frame.futuresBuy,spotFlowSource:frame.spotFlowSource,futuresFlowSource:frame.futuresFlowSource,spotFlowAt:frame.spotFlowAt,futuresFlowAt:frame.futuresFlowAt,okx:frame.okx,gate:frame.gate,breakAt:s.breakAt??null,m5At:s.m5At??null,retestAt:s.retestAt??null},audit:['WATCH','M1 BREAK','CONFIRMED'].includes(stage)?Object.fromEntries(RULES.auditMinutes.map(h=>[h,{status:'pending'}])):null};
 }
 const below=(p,level,pct=RULES.breakPct)=>p<level*(1-pct/100);
 const above=(p,level,pct=RULES.breakPct)=>p>level*(1+pct/100);
@@ -128,6 +157,12 @@ export function advance(asset,previous,frame){
   };
   if(!frame.spotFresh||!frame.latest)return {state:s,events}; // displayed as unavailable; no synthetic transitions
   const c=frame.latest;
+  if(s.phase!=='WAIT'&&(s.priceSource??'Binance spot')!==(frame.priceSource??'Binance spot')){
+    // Levels from another instrument cannot be evaluated against the current price.
+    terminate('INVALIDATED','Zmieniono instrument referencyjny. Nie porównujemy poziomów różnych rynków.');
+    s.lastBar=c.t;
+    return {state:s,events};
+  }
   if(c.t<= (s.lastBar??0))return {state:s,events};
   const gap=s.lastBar!==null&&c.t-s.lastBar>MIN;s.lastBar=c.t;
   if(s.phase!=='WAIT'){
@@ -154,11 +189,11 @@ export function advance(asset,previous,frame){
       const m5=frame.m5;
       if(!s.m5At&&m5?.t>=s.breakAt&&m5.t<=c.t&&(short?below(m5.c,s.level):above(m5.c,s.level)))s.m5At=m5.t;
       // Retest must be a NEW closed M1 strictly after the confirming M5.
-      if(s.m5At&&c.t>s.m5At&&cross&&
+      if(s.m5At&&!s.retestAt&&c.t>s.m5At&&cross&&
         (short?c.h>=s.level*(1-RULES.retestPct/100)&&c.h<=s.level*(1+RULES.retestPct/100):
                c.l<=s.level*(1+RULES.retestPct/100)&&c.l>=s.level*(1-RULES.retestPct/100)))s.retestAt=c.t;
       const pressure=valid(frame.spotBuy)&&(short?frame.spotBuy<=RULES.spotShare:frame.spotBuy>=1-RULES.spotShare);
-      if(s.m5At&&s.retestAt&&cross&&pressure){
+      if(s.m5At&&s.retestAt&&cross&&pressure&&(frame.flowWindow!=='closed-5m'||(valid(frame.spotFlowAt)&&frame.spotFlowAt>=s.retestAt))){
         s={...s,phase:'CONFIRMED',phaseAt:frame.at};
         events.push(stageEvent(asset,s,'CONFIRMED',frame,'M5 poza poziomem, nieudany retest M1 i zgodny przepływ spot.','M1 BREAK'));
       }
@@ -169,16 +204,16 @@ export function advance(asset,previous,frame){
   for(const side of ['SHORT','LONG']){
     const short=side==='SHORT',level=short?frame.levels.low:frame.levels.high,opposite=short?frame.levels.high:frame.levels.low;
     if(!watchChecks(frame,side).every(x=>x.ok)||(short?c.c<=level||c.c>=opposite:c.c>=level||c.c<=opposite))continue;
-    s={phase:'WATCH',side,id:String(c.t),level,opposite,venue:frame.primary.name,phaseAt:frame.at,watchAt:c.t,lastBar:c.t,cooldownUntil:0};
+    s={phase:'WATCH',side,id:String(c.t),level,opposite,venue:frame.primary.name,priceSource:frame.priceSource??'Binance spot',phaseAt:frame.at,watchAt:c.t,lastBar:c.t,cooldownUntil:0};
     events.push(stageEvent(asset,s,'WATCH',frame,'Przewaga kont, rosnący OI i rozbieżność przepływu. Kierunek niepotwierdzony.','WAIT'));
     break;
   }
   return {state:s,events};
 }
-// Audit measures exact closed spot candle moves, not executed orders or stop/target tests.
-export function updateAudit(event,candles,now){
+// Audit measures the same reference instrument, not executed orders or stop/target tests.
+export function updateAudit(event,candles,now,priceSource='Binance spot'){
   if(!event.audit||!positive(event.price)||!valid(event.priceAt))return event;
-  const map=new Map(candles.map(x=>[x.t,x]));
+  const map=new Map((event.priceSource??'Binance spot')===priceSource?candles.map(x=>[x.t,x]):[]);
   let changed=false;const audit={...event.audit};
   for(const h of RULES.auditMinutes){
     if(audit[h]?.status!=='pending')continue;
@@ -195,7 +230,7 @@ export function displayFrame(frame,state){
     {label:'Zamknięcie M1 poza poziomem',ok:!!state.breakAt},
     {label:'Zamknięcie M5 poza poziomem',ok:!!state.m5At},
     {label:'Nieudany retest M1 po zamknięciu M5',ok:!!state.retestAt},
-    {label:short?'Przewaga sprzedających spot (5 min)':'Przewaga kupujących spot (5 min)',ok:valid(frame.spotBuy)&&(short?frame.spotBuy<=RULES.spotShare:frame.spotBuy>=1-RULES.spotShare)}
+    {label:short?'Przewaga sprzedających spot (5 min)':'Przewaga kupujących spot (5 min)',ok:valid(frame.spotBuy)&&(short?frame.spotBuy<=RULES.spotShare:frame.spotBuy>=1-RULES.spotShare)&&(frame.flowWindow!=='closed-5m'||(!!state.retestAt&&valid(frame.spotFlowAt)&&frame.spotFlowAt>=state.retestAt))}
   ];
   return {...data,state,checks,watchChecks:{SHORT:watchChecks(frame,'SHORT'),LONG:watchChecks(frame,'LONG')}};
 }
