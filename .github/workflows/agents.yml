@@ -1,7 +1,7 @@
 name: Big Money — agenci BTC
 on:
   schedule:
-    - cron: '3,33 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
