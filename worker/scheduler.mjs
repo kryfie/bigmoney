@@ -11,13 +11,15 @@ export function lastHistoryDue(now){
 async function dispatchIfIdle({workflow,token,now,cooldown,request}){
   const endpoint=repo+workflow;
   const headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'big-money-scheduler'};
-  const get=await request(endpoint+'/runs?per_page=5',{headers,redirect:'error',signal:AbortSignal.timeout(15_000)});
+  // Workers supports manual redirects without a compatibility flag. Reject non-2xx
+  // responses below, so the GitHub token is never forwarded to a redirect target.
+  const get=await request(endpoint+'/runs?per_page=5',{headers,redirect:'manual',signal:AbortSignal.timeout(15_000)});
   if(!get.ok)throw new Error(`${workflow}: GitHub list HTTP ${get.status}`);
   const {workflow_runs:runs}=await get.json();
   if(!Array.isArray(runs))throw new Error(`${workflow}: invalid run list`);
   if(runs.some(r=>r.status!=='completed'))return 'already-running';
   if(runs.some(r=>Number.isFinite(Date.parse(r.created_at))&&now-Date.parse(r.created_at)<cooldown))return 'recent-attempt';
-  const post=await request(endpoint+'/dispatches',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({ref:'main'}),redirect:'error',signal:AbortSignal.timeout(15_000)});
+  const post=await request(endpoint+'/dispatches',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({ref:'main'}),redirect:'manual',signal:AbortSignal.timeout(15_000)});
   if(!post.ok)throw new Error(`${workflow}: GitHub dispatch HTTP ${post.status}`);
   return 'dispatched';
 }

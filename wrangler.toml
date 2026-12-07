@@ -15,3 +15,8 @@ migrations_dir = "migrations"
 # Independent GitHub Actions backup (requires GITHUB_ACTIONS_TOKEN secret).
 [triggers]
 crons = ["7,17,27,37,47,57 * * * *"]
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+persist = true
