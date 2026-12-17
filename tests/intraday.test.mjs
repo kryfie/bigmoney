@@ -234,6 +234,7 @@ test('DO alarms start, persist, export, pause; independent of D1',async()=>{
     await monitor.alarm();const after=await (await get('/status')).json();
     assert.equal(after.enabled,true);assert.ok(after.lastRun);assert.ok(after.assets.BTC);assert.ok(after.assets.ETH);assert.ok(monitor.get('sourceCache:BTC').priceCandles.rows.length);assert.ok(monitor.get('sourceCache:ETH').priceCandles.rows.length);
     const exp=await (await get('/export')).json();assert.equal(exp.timeline.length,2);
+    const compact=await (await get('/replay')).json();assert.equal(compact.timeline.length,2);assert.equal(compact.timeline[0].price,exp.timeline[0].price);
     const reloaded=new IntradayMonitor({storage:st},{});assert.equal((await (await reloaded.fetch(new Request('https://internal/status'))).json()).enabled,true);
     await post('/pause');assert.equal(await st.getAlarm(),null);await post('/watchdog');assert.equal(await st.getAlarm(),null);
   }finally{globalThis.fetch=original;st.db.close();}

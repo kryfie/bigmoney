@@ -1,13 +1,14 @@
 # BIG MONEY BTC — prywatny terminal
 
-Wersja 1.8.0 • Język polski • GitHub Actions + Cloudflare Workers + D1
+Wersja 2.1.0 • Język polski • GitHub Actions + Cloudflare Workers + D1
+Nowe funkcje, testy i aktualizacja istniejącej instalacji → [INWESTYCJE.md](INWESTYCJE.md).
 
-Prywatny **wywiad rynkowy** BTC i ETH, z jawnymi sygnałami BUY / SELL / WAIT. Bez portfela modelowego, salda, prawdziwego handlu, zleceń i kluczy tradingowych. Hipotezy nie są gwarancją ani skalibrowanym prawdopodobieństwem.
+Prywatny **wywiad rynkowy** BTC i ETH, z jawnymi sygnałami BUY / SELL / WAIT. Dziennik spot działa w przeglądarce. Aplikacja nie wysyła zleceń i nie potrzebuje kluczy giełdy. Hipotezy nie są gwarancją ani skalibrowanym prawdopodobieństwem.
  
 ## Co działa
  
 - Prywatny responsywny panel z hasłem, sesją 12 h, ograniczeniem prób logowania i ochroną API oraz eksportów.
-- GitHub Actions co 30 minut (03 i 33 minuta godzin UTC; opóźnienie jest możliwe).
+- GitHub Actions co 30 minut (17 i 47 minuta godzin UTC; opóźnienie jest możliwe).
 - Big Money Outlook: osobny model opisowy historii BTC od 1.01.2021, odświeżany co tydzień, z podziałem na reżimy, niezachodzące okna 24h i jawnym rozmiarem próby.
 - Market Positioning BTC/ETH: liczone na danych dostępnych przed późniejszym ruchem hipotezy o zatłoczeniu longów/shortów; rozbieżność spot/futures, funding, OI, konta, kontekst większych pozycji.
 - Rynek BTC: kurs, zmienność, wolumen, order book, spot CVD. ETH: kurs, siła względna i SMT.

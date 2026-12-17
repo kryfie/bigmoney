@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#0b0e13">
 <title>Big Money BTC · Terminal</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><link rel="stylesheet" href="/intraday.css"><script src="/intraday.js?v=1.9.3" defer></script>
-</head>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><link rel="stylesheet" href="/intraday.css"><script src="/intraday.js?v=2.1.0" defer></script>
+<link rel="stylesheet" href="/invest.css"><script type="module" src="/invest.js"></script></head>
 <body>
 <header class="topbar"><div class="brand"><div class="mark">₿</div><div><strong>BIG MONEY</strong><small>BTC / TERMINAL 01</small></div></div><div class="top-right"><span class="live" id="health"><i></i> Łączenie</span><button class="ghost" id="refresh" title="Odśwież zapisane dane">↻ <span>Odśwież</span></button><form action="/auth/logout" method="post"><button class="ghost" type="submit">Wyloguj</button></form></div></header>
 <main>
 <div class="intro"><div><p class="eyebrow">PERSONAL MARKET INTELLIGENCE</p><h1>Centrum dowodzenia<span>.</span></h1><p class="muted" id="updated">Oczekiwanie na dane od agentów…</p></div><div class="pill model">● WYWIAD RYNKOWY · bez handlu</div></div>
 <div id="banner" class="banner hidden"></div>
-<nav class="nav" aria-label="Sekcje"><button data-tab="overview" class="active">Rynek</button><button data-tab="intraday">Intraday <span class="id-nav-dot" id="idNavDot" aria-label="Status Intraday"></span></button><button data-tab="evaluate">Sprawdź pomysł</button><button data-tab="reports">Raporty</button><button data-tab="agents">Agenci i źródła</button></nav>
+<nav class="nav" aria-label="Sekcje"><button data-tab="overview" class="active">Rynek</button><button data-tab="intraday">Intraday <span class="id-nav-dot" id="idNavDot" aria-label="Status Intraday"></span></button><button data-tab="invest">Inwestycje</button><button data-tab="evaluate">Sprawdź pomysł</button><button data-tab="reports">Raporty</button><button data-tab="agents">Agenci i źródła</button></nav>
 <section id="overview" class="tab">
 <div class="section-head"><div><p class="eyebrow">BIG MONEY OUTLOOK · 24H</p><h2>Sytuacja w skrócie</h2></div><span class="tag">Dane historyczne ≠ prognoza</span></div>
 <article class="card outlook-card" id="outlook"></article>
@@ -43,6 +43,15 @@
 <p class="tiny muted id-note" id="idNotifyInfo">Alerty zapisują się 24/7 po włączeniu monitoringu. Powiadomienia przeglądarkowe wymagają otwartej karty i zgody; zamknięta przeglądarka nie odbierze powiadomień.</p>
 <div id="idMessage" class="banner hidden" role="status"></div><div id="idLatestAlert" class="banner hidden" role="status"></div>
 <div class="id-pair" id="idPair"><article class="card"><div class="empty">BTC — czekamy na pierwszy odczyt</div></article><article class="card"><div class="empty">ETH — czekamy na pierwszy odczyt</div></article></div>
+<article class="card"><p class="eyebrow">INTRADAY · SYMULACJA</p><h2>Wyniki po kosztach</h2>
+<p class="muted">CONFIRMED oznacza spełnienie reguł. Sprawdź, co zostaje po opóźnieniu, prowizjach i poślizgu. Model ignoruje funding, SL, TP i likwidację. Wyniki w % nominału.</p>
+<div class="bmFlex"><button id="paperLoad" class="secondary">Sprawdź ostatnie 7 dni</button><label>Lub raporty JSON<input id="paperFile" type="file" accept=".json" multiple></label>
+<label>Wejście po sygnale<select id="delay"><option value="1">Kolejne zamknięcie M1</option><option value="2">Po 2 świecach</option><option value="0">Kurs sygnału (teoria)</option></select></label>
+<label>Łączne koszty (%)<input id="friction" type="number" step="0.01" min="0" value="0.15"></label></div>
+<div id="paperResult" aria-live="polite"></div>
+<h3>Ryzyko pojedynczej pozycji · isolated</h3>
+<div class="bmFlex"><label>Depozyt USDT<input id="marginSim" type="number" value="20"></label><label>Dźwignia ×<input id="levSim" type="number" value="2"></label><label>Odległość SL (%)<input id="stopSim" type="number" step=".1" value="1"></label><label>Limit straty USDT<input id="budgetSim" type="number" step=".1" value="1"></label></div>
+<p id="lossSim"></p><p class="tiny muted">Wartości przykładowe. Stop nie gwarantuje ceny. Likwidacja według mark price może nastąpić wcześniej. Kalkulator nie wyznacza ceny likwidacji.</p></article>
 <div class="section-head"><div><p class="eyebrow">DZIENNIK ZDARZEŃ · 7 DNI</p><h2>Alerty i audyt hipotez</h2></div><a id="idExport" class="secondary" href="/api/intraday/export">↓ Raport Intraday JSON</a></div>
 <article class="card"><p class="tiny muted">Każdy etap jest oceniany osobno względem zamknięcia ceny tego samego instrumentu (OKX perpetual lub historycznie Binance spot) po 5/15/30/60 min. Wynik zgodności kierunku po modelowym koszcie 0,10% (nie zrealizowane transakcje, bez finansowania i dźwigni). Braki nie są zerami.</p><div class="id-stat-grid" id="idAuditSummary"></div><div id="idAudit" class="table-wrap"><div class="empty">Brak zdarzeń.</div></div></article>
 <details class="fold id-method"><summary>Jawne reguły i ograniczenia Intraday</summary><div class="card">
@@ -53,6 +62,27 @@
 <p>Strumień WebSocket OKX dostarcza ceny BTC/ETH-USDT-SWAP; REST tylko dla historii i awaryjnie. Cena, wykres i poziomy z OKX BTC/ETH-USDT-SWAP (zamknięcia M1, nie mark price). Flow spot OKX obejmuje wszystkie pary danego aktywa; flow kontraktu jest porównywany w tym samym zamkniętym przedziale 5m. Binance nie jest wywoływany w Intraday. Poziomy z 6 wcześniejszych kompletów M5 (bez najnowszej pełnej M5); M15 to osobny kontekst, nie samodzielny sygnał. Źródła mają różne opóźnienia, nie są agregatem całego rynku. Pełne przedziały 5m są przechowywane do kolejnego zamknięcia; przy limicie API ostatnia cena pozostaje widoczna jako nieaktualna. Gdy nie ma danych, system nie wymyśla sygnału. To test hipotez, bez zawierania transakcji.</p>
 </div></details>
 </section>
+<section id="invest" class="tab hidden">
+<div class="section-head"><div><p class="eyebrow">BTC / ETH · SPOT</p><h2>Inwestycje</h2></div><button id="invLoad" class="secondary">Odśwież dane dzienne</button></div>
+<div class="bmFlex"><button id="mid" class="primary">1–3 miesiące</button><button id="long" class="secondary">3–10 lat</button><button id="invSave" class="ghost">↓ Raport JSON</button></div>
+<p class="muted" id="invNote"></p>
+<div id="invPair" class="bmPair"></div>
+<details class="fold"><summary>Jak czytać oceny i test historyczny</summary><article class="card">
+<p>Trend wzrostowy wymaga ceny powyżej SMA50 i SMA50 powyżej SMA200. Dla spadkowego obowiązuje odwrotna kolejność. Średnie używają dni UTC. Obserwuj, czy układ utrzyma się po kolejnym zamknięciu.</p>
+<p>Wycena względna = pierwiastek z (cena / SMA200 tygodni × MVRV). Progi eksperymentalne 1 / 1,4 / 2,4 / 3,5. Brak danych blokuje ocenę. SMA używa 200 zamkniętych niedziel. MVRV Z i NUPL opisują podobne zjawisko, więc nie dodajemy kolejnych głosów. Wynik może pozostawać skrajny przez lata. Aktywność ETH, ETF, OI i funding to kontekst poza punktacją.</p>
+<p>Test rozpoczyna się od 200. lub 1400. dnia ciągłej serii. Wejście na kolejnym zamknięciu, wyjście po 90, 365 lub 1095 dniach, koszt łącznie 0,20%. Okna bez nakładania. Rok jest jedynie sprawdzianem pośrednim. „Wszystkie okresy” obejmują ten sam zbiór sklasyfikowanych dat. Dane mogą być rewidowane. Krótka historia i małe próby ograniczają wnioski.</p>
+<p>Dane dzienne <a href="https://github.com/coinmetrics/data" target="_blank" rel="noopener">Coin Metrics Community ↗</a> lub niezależnie Binance. Możesz wczytać lokalnie CSV Coin Metrics (time, PriceUSD, CapMrktCurUSD, CapRealUSD, SplyCur, FeeTotUSD, TxCnt).</p>
+<div class="bmFlex"><label>BTC CSV<input id="csvBTC" type="file" accept=".csv"></label><label>ETH CSV<input id="csvETH" type="file" accept=".csv"></label></div></article></details>
+<article class="card"><p class="eyebrow">PORTFEL SPOT · TYLKO W TEJ PRZEGLĄDARCE</p><h2>Zakupy i plan transz</h2>
+<p class="muted">Podaj koszt po opłatach oraz ilość, która trafiła na konto. Plan dotyczy nowych zakupów. Historia obejmuje wyłącznie otwarte zakupy, bez sprzedaży. Raport JSON zawiera wpisane dane.</p>
+<form id="buyForm" class="bmFlex">
+<label>Aktywo<select id="coin"><option>BTC</option><option>ETH</option></select></label>
+<label>Data<input type="date" id="bdate" required></label>
+<label>Wydano USDC<input type="number" step="any" min="0.01" required id="bcost"></label>
+<label>Otrzymano monet<input type="number" step="any" min="0.00000001" required id="bunits"></label>
+<button class="primary">Dodaj zakup</button></form>
+<div class="bmFlex"><label>Wolne USDC<input id="cash" type="number" min="0" step="any"></label><label>Rezerwa USDC<input id="reserve" type="number" min="0" step="any"></label><label>Liczba transz<input id="parts" type="number" min="1" value="4"></label><label>BTC w transzy (%)<input id="weight" type="number" min="0" max="100" value="50"></label></div>
+<p id="plan"></p><div id="bookInv"></div><p id="storeErr" class="negative"></p></article></section>
 <section id="evaluate" class="tab hidden">
 <div class="section-head"><div><p class="eyebrow">DRUGA OPINIA</p><h2>Sprawdź pomysł na transakcję</h2></div></div>
 <div class="card trade-form"><p class="muted">Wpisz zamiar związany z BTC lub ETH. Panel sprawdzi go według hipotezy pozycjonowania i jawnych reguł i spróbuje pobrać świeże notowania. To kalkulator scenariusza, nie doradca ani automat tradingowy.</p>
@@ -74,6 +104,6 @@
 <section id="reports" class="tab hidden"><div class="section-head"><div><p class="eyebrow">JOURNAL</p><h2>Historia raportów</h2></div><span class="tag">07:00 / 15:30* / 21:00</span></div><p class="muted">* Popołudniowy w dni robocze. Raport powstaje przy pierwszym wykonaniu w oknie czasowym; Actions może się opóźniać.</p><div id="reportList"></div></section>
 <section id="agents" class="tab hidden"><div class="section-head"><div><p class="eyebrow">SYSTEM STATUS</p><h2>Agenci i jakość danych</h2></div><span class="tag">Odczyt co 30 minut</span></div><div class="agent-grid" id="agentCards"></div><article class="card"><h2>Diagnostyka ostatniego uruchomienia</h2><p class="muted">Opcjonalne źródła nie są błędami. Dane niedostępne nie są zerami.</p><div class="table-wrap" id="diagnostics"></div></article></section>
 
-<footer>BIG MONEY BTC · v1.9.3 · prywatny wywiad rynkowy. Brak gwarancji wyników. Dane nie są kompletne ani ciągłe.</footer>
+<footer>BIG MONEY BTC · v2.1.0 · prywatny wywiad rynkowy. Brak gwarancji wyników. Dane nie są kompletne ani ciągłe.</footer>
 </main>
 </body></html>

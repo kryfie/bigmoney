@@ -40,7 +40,7 @@
         const notice=$('#idLatestAlert');notice.textContent=ev.asset+' · '+ev.side+' '+ev.stage+' · '+clock(ev.at)+' · '+ev.reason;notice.classList.remove('hidden');
       }
       if(notify&&typeof Notification!=='undefined'&&Notification.permission==='granted'&&now()-ev.at<180000&&['WATCH','M1 BREAK','CONFIRMED','INVALIDATED'].includes(ev.stage)){
-        try{new Notification('Big Money · '+ev.asset+' '+ev.side+' '+ev.stage,{body:'Poziom '+number(ev.level)+' USDT · '+ev.reason,tag:ev.id,icon:'/favicon.svg'});}catch{}
+        try{new Notification('Symulacja · '+ev.asset+' '+ev.side+' '+ev.stage,{body:'Poziom '+number(ev.level)+' USDT · '+ev.reason,tag:ev.id,icon:'/favicon.svg'});}catch{}
       }
     }
     if(seen.size>5000)seen=new Set(events.map(x=>x.id));
@@ -84,7 +84,7 @@
     else if(s.phase==='M1 BREAK'){
       explanation=!s.m5At?'Czekamy na zamknięcie M5 '+dir+' '+number(threshold)+' USDT.':!s.retestAt?'Czekamy na nieudany retest M1 poziomu '+v+' USDT po M5.':'Czekamy na zgodną presję z zamkniętej M5 spot po reteście i utrzymanie wybicia.';
       detail='M1 BREAK: '+clock(s.breakAt)+(s.m5At?' · M5: '+clock(s.m5At):'')+(s.retestAt?' · Retest: '+clock(s.retestAt):'')+'.';
-    }else if(s.phase==='CONFIRMED'){explanation='Warunki potwierdzenia '+s.side+' zostały spełnione.';detail='Hipoteza może się unieważnić. Obserwacja kierunku, nie polecenie transakcji.';}
+    }else if(s.phase==='CONFIRMED'){explanation='Warunki potwierdzenia '+s.side+' zostały spełnione.';detail='Symulacja. Sprawdź wynik po kosztach i po unieważnieniu w sekcji poniżej.';}
     next.append(e('span','small','NA CO CZEKAMY?'),e('strong','',explanation),e('p','',detail));card.append(next);
     const levels=e('div','id-levels');
     if(s.phase!=='WAIT'){levels.append(level('Zamrożony poziom '+s.side,s.level),level('Przeciwna granica',s.opposite));}
@@ -117,7 +117,7 @@
     ['Czas','Rynek','Etap','Poziom','5m','15m','30m','60m','Powód'].forEach(x=>r.append(e('th','',x)));h.append(r);tab.append(h);
     const body=e('tbody');
     for(const x of events){const row=e('tr');for(const y of [full(x.at),x.priceSource||'Binance spot · '+x.asset,x.side+' '+x.stage,number(x.level)])row.append(e('td','',y));
-      for(const m of [5,15,30,60]){const v=x.audit?.[m];row.append(e('td','id-audit-status '+(v?.status==='done'?(v.netPct>=0?'positive':'negative'):'unknown'),v?.status==='done'?percent(v.netPct):v?.status==='pending'?'…':v?.status==='missing'?'brak':'—'));}
+      for(const m of [5,15,30,60]){const v=x.audit?.[m];row.append(e('td','id-audit-status '+(v?.status==='done'?(v.netPct>0?'positive':'negative'):'unknown'),v?.status==='done'?percent(v.netPct):v?.status==='pending'?'…':v?.status==='missing'?'brak':'—'));}
       row.append(e('td','id-reason muted',x.reason+(x.levelSource&&x.levelSource!==x.priceSource?' Poziom: '+x.levelSource+'.':'')));body.append(row);}
     tab.append(body);target.append(tab);
   }

@@ -1,3 +1,4 @@
+import {series} from './series.mjs';
 import config from '../config.json' with {type:'json'};
 import {authReady,makeSession,verifySession,sessionCookie,clearCookie,cookie,sameSecret,sameOrigin,hash} from './auth.mjs';
 import {finite} from '../core/market-utils.mjs';
@@ -145,13 +146,14 @@ export default {
       if(path==='/api/evaluate'&&req.method==='POST')return await evaluateIdea(req,env);
       if(path.startsWith('/api/intraday/')){
         const action=path.slice('/api/intraday'.length);
-        const allowed={'/status':'GET','/export':'GET','/start':'POST','/pause':'POST'};
+        const allowed={'/replay':'GET','/status':'GET','/export':'GET','/start':'POST','/pause':'POST'};
         if(!Object.hasOwn(allowed,action))return json({error:'not found'},404);
         if(req.method!==allowed[action])return json({error:'method not allowed'},405);
         if(req.method==='POST'&&!sameOrigin(req))return json({error:'forbidden'},403);
         const r=await intradayRequest(env,action,req.method);
         return response(r.body,r.status,{'Content-Type':'application/json; charset=utf-8',...(action==='/export'&&r.ok?{'Content-Disposition':'attachment; filename="big-money-intraday.json"'}:{})});
       }
+      if(path==='/api/series'&&req.method==='GET')return await series(new URL(req.url));
       if(path==='/api/dashboard'&&req.method==='GET')return json(await dashboard(env));
       if(path==='/api/export'&&req.method==='GET')return await exportCombined(req,env);
       if(path.startsWith('/api/')||path.startsWith('/auth/'))return json({error:'not found'},404);

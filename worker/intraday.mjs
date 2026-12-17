@@ -59,6 +59,14 @@ export class IntradayMonitor {
       const events=this.sql.exec('SELECT payload FROM events WHERE at>=? ORDER BY at DESC LIMIT 50',now-RULES.retentionDays*day).toArray().map(x=>JSON.parse(x.payload));
       return reply({schema:1,rules:RULES,enabled,serverTime:now,lastRun,stream:this.stream.snapshot(),nextAt:await this.ctx.storage.getAlarm(),assets,events});
     }
+    if(path==='/replay'&&req.method==='GET'){
+      const now=Date.now(),from=now-RULES.retentionDays*day;
+      const events=this.sql.exec("SELECT payload FROM events WHERE at>=? AND (id LIKE '%-CONFIRMED' OR json_extract(payload,'$.from')='CONFIRMED') ORDER BY at",from).toArray().map(x=>JSON.parse(x.payload));
+      const timeline=this.sql.exec(`SELECT json_extract(payload,'$.at') AS at, asset, json_extract(payload,'$.price') AS price,
+        json_extract(payload,'$.priceAt') AS priceAt, json_extract(payload,'$.priceSource') AS priceSource
+        FROM minutes WHERE at>=? ORDER BY at`,from).toArray();
+      return reply({kind:'big-money-intraday',generatedAt:now,from,events,timeline});
+    }
     if(path==='/export'&&req.method==='GET'){
       const now=Date.now(),from=now-RULES.retentionDays*day;
       const events=this.sql.exec('SELECT payload FROM events WHERE at>=? ORDER BY at ASC',from).toArray().map(x=>JSON.parse(x.payload));
